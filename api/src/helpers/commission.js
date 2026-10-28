@@ -99,12 +99,14 @@ export async function calculateCommissionForOrder(order) {
     const pricedItems = [];
 
     for (const item of fullOrder.items) {
-      if (item.itemPrice && item.itemPrice > 0) {
+      // Blank (null) price = still awaiting a price. An explicit $0 is a priced, no-charge
+      // item: it counts toward "all prices entered" but generates no commission rows.
+      if (item.itemPrice === null || item.itemPrice === undefined) {
+        hasAllPrices = false;
+      } else if (item.itemPrice > 0) {
         const itemTotal = item.itemPrice * (item.qty || 1);
         orderSubtotal += itemTotal;
         pricedItems.push({ ...item, itemTotal });
-      } else {
-        hasAllPrices = false;
       }
     }
 
@@ -223,21 +225,18 @@ async function createItemCommissions(commission, pricedItems, orderSubtotal, ord
 }
 
 async function createFlaggedCommission(order, rate, orderSubtotal, orderDiscount, flagReason) {
-  return await prisma.commission.upsert({
-    where: { orderId: order.id },
-    update: {
-      salesPersonName: order.sku, orderSubtotal, orderDiscount,
-      orderNetTotal: orderSubtotal - orderDiscount, commissionRate: rate,
-      totalCommissionAmount: 0, status: 'AWAITING_PRICES', isFlagged: true, flagReason,
-      flagDetails: JSON.stringify({ message: 'Some items missing prices', timestamp: new Date() }),
-    },
-    create: {
-      orderId: order.id, salesPersonName: order.sku, orderSubtotal, orderDiscount,
-      orderNetTotal: orderSubtotal - orderDiscount, commissionRate: rate,
-      totalCommissionAmount: 0, status: 'AWAITING_PRICES', isFlagged: true, flagReason,
-      flagDetails: JSON.stringify({ message: 'Some items missing prices', timestamp: new Date() }),
-    },
-  });
+  // orderId is not unique on Commission, so upsert is not possible: find, then update or create.
+  const data = {
+    salesPersonName: order.sku, orderSubtotal, orderDiscount,
+    orderNetTotal: orderSubtotal - orderDiscount, commissionRate: rate,
+    totalCommissionAmount: 0, status: 'AWAITING_PRICES', isFlagged: true, flagReason,
+    flagDetails: JSON.stringify({ message: 'Some items missing prices', timestamp: new Date() }),
+  };
+  const existing = await prisma.commission.findFirst({ where: { orderId: order.id }, select: { id: true } });
+  if (existing) {
+    return await prisma.commission.update({ where: { id: existing.id }, data });
+  }
+  return await prisma.commission.create({ data: { orderId: order.id, ...data } });
 }
 
 async function flagMissingSalesRep(orderId) {
@@ -489,9 +488,9 @@ async function sendPendingApprovalEmail(adminUser, { agentName, customerName, it
     // Build the line-item table (one row per payout)
     const tableRows = payouts.map(p =>
       `<tr>
-        <td style="padding:8px 10px;border-bottom:1px solid #eeeeee;font-size:13px;color:#333333;">${itemName || '\u2014'}</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #eeeeee;font-size:13px;color:#333333;">${customerName || '\u2014'}</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #eeeeee;font-size:13px;color:#333333;text-align:center;">${p.stage || '\u2014'}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #eeeeee;font-size:13px;color:#333333;">${itemName || '—'}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #eeeeee;font-size:13px;color:#333333;">${customerName || '—'}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #eeeeee;font-size:13px;color:#333333;text-align:center;">${p.stage || '—'}</td>
         <td style="padding:8px 10px;border-bottom:1px solid #eeeeee;font-size:13px;color:#333333;text-align:right;font-weight:600;">$${Number(p.amount || 0).toFixed(2)}</td>
       </tr>`
     ).join('');
@@ -511,10 +510,10 @@ async function sendPendingApprovalEmail(adminUser, { agentName, customerName, it
 
     const vars = {
       adminName:     adminUser.name || 'Admin',
-      agentName:     agentName || '\u2014',
-      customerName:  customerName || '\u2014',
-      itemName:      itemName || '\u2014',
-      stage:         payouts[0]?.stage || '\u2014',
+      agentName:     agentName || '—',
+      customerName:  customerName || '—',
+      itemName:      itemName || '—',
+      stage:         payouts[0]?.stage || '—',
       amount:        totalAmount.toFixed(2),
       payoutCount:   String(payouts.length),
       payoutDetails: payoutDetailsHtml,
@@ -527,7 +526,7 @@ async function sendPendingApprovalEmail(adminUser, { agentName, customerName, it
     const processTemplate = (str) => {
       let out = str || '';
       for (const [k, v] of Object.entries(vars)) {
-        out = out.replace(new RegExp('\\{\\{' + k + '\\}\\}', 'g'), v);
+        out = out.replace(new RegExp('[{][{]' + k + '[}][}]', 'g'), v);
       }
       return out;
     };
@@ -543,7 +542,7 @@ async function sendPendingApprovalEmail(adminUser, { agentName, customerName, it
       subject         = processTemplate(dbTemplate.subject);
       const body      = processTemplate(dbTemplate.bodyContent || '');
       const closing   = processTemplate(dbTemplate.closingContent || '');
-      const footer    = processTemplate(dbTemplate.footerContent || `<p>${companyName} \u2014 Internal Notification</p>`);
+      const footer    = processTemplate(dbTemplate.footerContent || `<p>${companyName} — Internal Notification</p>`);
       const RED   = '#dc2626';
       const LIGHT = '#f5f5f5';
       const content = `
@@ -560,7 +559,7 @@ async function sendPendingApprovalEmail(adminUser, { agentName, customerName, it
       html = wrapInBaseTemplate(content, subject);
     } else {
       // Inline hardcoded fallback
-      subject = `Commission Approval Required \u2014 ${agentName}`;
+      subject = `Commission Approval Required — ${agentName}`;
       html =
         '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' +
         'body{font-family:Arial,sans-serif;line-height:1.6;color:#333;margin:0;padding:0;background:#f5f5f5;}' +
@@ -579,7 +578,7 @@ async function sendPendingApprovalEmail(adminUser, { agentName, customerName, it
         payoutDetailsHtml +
         `<p style="text-align:center;margin:30px 0;"><a href="${approvalsUrl}" class="btn">Review &amp; Approve</a></p>` +
         '</div>' +
-        `<div class="footer"><p>${companyName} \u2014 Internal Notification</p></div>` +
+        `<div class="footer"><p>${companyName} — Internal Notification</p></div>` +
         '</div></body></html>';
     }
 
@@ -641,13 +640,13 @@ async function createPayoutNotification(commission, itemCommission, stage, payou
     }
 
     // Fetch customer name for the email
-    let customerName = '\u2014';
+    let customerName = '—';
     try {
       const order = await prisma.order.findUnique({
         where: { id: commission.orderId },
         include: { account: { select: { name: true } } },
       });
-      customerName = order?.account?.name || '\u2014';
+      customerName = order?.account?.name || '—';
     } catch (_) {}
 
     // Send one email per admin — each email contains only this item's payouts
