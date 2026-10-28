@@ -418,6 +418,7 @@ export function createItemsRouter() {
             if (change) {
               data.qty = validation.value;
               changes.push(change);
+              priceChanged = true; // qty changes the line total, so commission must recalc
             }
           }
           
@@ -691,6 +692,17 @@ export function createItemsRouter() {
         
         await tx.orderItem.delete({ where: { id: itemId } });
       });
+
+      // Removing an item changes the order total, so recalculate commission
+      const commissionFns = getCommissionFunctions();
+      if (commissionFns && commissionFns.recalculateCommissionIfPriceChanged) {
+        try {
+          console.log(`[COMMISSION] Recalculating commission for order ${orderId} after item deleted`);
+          await commissionFns.recalculateCommissionIfPriceChanged(orderId);
+        } catch (error) {
+          console.error(`[COMMISSION] Error recalculating commission for order ${orderId}:`, error);
+        }
+      }
       
       res.status(204).end();
     } catch (e) {
@@ -747,7 +759,7 @@ export function createItemsRouter() {
       // Applies to both forward and backward moves.
       if (isManufacturer(req.user.role)) {
         if (!MANUFACTURER_ALLOWED_STAGES.includes(currentStage) || !MANUFACTURER_ALLOWED_STAGES.includes(nextStage)) {
-          console.log(`[ACCESS DENIED] Manufacturer ${req.user.name} tried to move item ${itemId} ${currentStage} \u2192 ${nextStage} (outside allowed range)`);
+          console.log(`[ACCESS DENIED] Manufacturer ${req.user.name} tried to move item ${itemId} ${currentStage} → ${nextStage} (outside allowed range)`);
           return res.status(403).json({
             error: 'Manufacturers can only move items between Manufacturing, Testing, Preparing Container, and At Sea stages.'
           });
@@ -801,7 +813,7 @@ export function createItemsRouter() {
           data: {
             orderItemId: item.id,
             stage: nextStage,
-            note: note ?? (isForward ? null : `Correction: ${currentStage} \u2192 ${nextStage}`),
+            note: note ?? (isForward ? null : `Correction: ${currentStage} → ${nextStage}`),
             changedByUserId: req.user.id
           }
         });
