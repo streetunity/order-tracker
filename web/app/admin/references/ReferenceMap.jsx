@@ -44,10 +44,12 @@ export default function ReferenceMap({ references, selectedId, onSelect, editing
 
       const map = L.map(elRef.current, { zoomControl: true, worldCopyJump: true, minZoom: 3 })
         .setView(US_CENTER, US_ZOOM);
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-        subdomains: 'abcd',
+      // OpenStreetMap standard tiles (no API key), darkened with a CSS filter
+      // (.smt-dark-tiles below) to match the app.
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
         maxZoom: 19,
+        className: 'smt-dark-tiles',
       }).addTo(map);
 
       const cluster = L.markerClusterGroup({
@@ -119,5 +121,15 @@ export default function ReferenceMap({ references, selectedId, onSelect, editing
     mapRef.current.flyTo([focus.lat, focus.lng], focus.zoom || Math.max(mapRef.current.getZoom(), 7), { duration: 0.6 });
   }, [focus]);
 
-  return <div ref={elRef} style={{ width: '100%', height: '100%', background: '#0d0d0d' }} aria-label="Map of customer locations" role="region" />;
+  return (
+    <>
+      <style>{`
+        .smt-dark-tiles { filter: invert(100%) hue-rotate(180deg) brightness(0.9) contrast(0.9) saturate(0.4); }
+        .leaflet-container { background: #0d0d0d; font-family: Inter, system-ui, sans-serif; }
+        .leaflet-control-attribution { background: rgba(17,17,17,0.85) !important; color: #8a8a8a !important; }
+        .leaflet-control-attribution a { color: #c4c4c4 !important; }
+      `}</style>
+      <div ref={elRef} style={{ width: '100%', height: '100%', background: '#0d0d0d' }} aria-label="Map of customer locations" role="region" />
+    </>
+  );
 }
