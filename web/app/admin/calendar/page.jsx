@@ -90,6 +90,27 @@ function fcEndDate(dateStr) {
   return [next.getUTCFullYear(), String(next.getUTCMonth()+1).padStart(2,'0'), String(next.getUTCDate()).padStart(2,'0')].join('-');
 }
 
+const TIME_OFF_KINDS = { OUT_OF_OFFICE: 'Out of Office', VACATION: 'Vacation' };
+
+function timeOffKind(event) {
+  return /Vacation$/.test(event?.title || '') ? 'VACATION' : 'OUT_OF_OFFICE';
+}
+
+// People on an event: assignees, or the legacy single TIME_OFF user.
+function eventPeople(event) {
+  const list = (event?.assignees || []).filter(a => a && a.id);
+  if (list.length > 0) return list;
+  if (event?.type === 'TIME_OFF' && event.user) return [{ id: event.user.id, name: event.user.name }];
+  return [];
+}
+
+// One person: full name. Several: first names.
+function peopleLabel(names) {
+  const clean = names.filter(Boolean);
+  if (clean.length <= 1) return clean[0] || '';
+  return clean.map(n => n.split(' ')[0]).join(', ');
+}
+
 function buildEventTitle(event) {
   if (event.type === 'INSTALL') {
     if (!event.order) return event.title;
@@ -98,8 +119,8 @@ function buildEventTitle(event) {
     return `Install \u2014 ${label}`;
   }
   if (event.type === 'TIME_OFF') {
-    const name = event.user?.name;
-    if (name) return `${name} \u2014 Out of Office`;
+    const who = peopleLabel(eventPeople(event).map(p => p.name));
+    if (who) return `${who} \u2014 ${TIME_OFF_KINDS[timeOffKind(event)]}`;
     return event.title.replace(/— Time Off$/, '\u2014 Out of Office');
   }
   return event.title;
@@ -244,6 +265,7 @@ function CreateEditModal({
   formTitle, setFormTitle, formNotes, setFormNotes,
   formUserId, setFormUserId,
   formAssigneeIds, setFormAssigneeIds,
+  formTimeOffKind, setFormTimeOffKind,
   orderSearch, setOrderSearch, orderResults, orderLoading,
   selectedOrder, setSelectedOrder, setFormOrderId,
   users, user, isAdmin, canCreate, saving, err,
@@ -257,7 +279,7 @@ function CreateEditModal({
     <>
       <ModalHead title={mode === 'create' ? 'New Event' : `Edit ${typeLabel}`} onClose={onCancel} />
       <div style={{ padding: '24px' }}>
-        {mode === 'create' && <TypeTabs value={formType} onChange={t => { setFormType(t); if (t === 'TIME_OFF') setFormAllDay(true); }} canCreate={canCreate} />}
+        {mode === 'create' && <TypeTabs value={formType} onChange={t => { setFormType(t); if (t === 'TIME_OFF') { setFormAllDay(true); if (formAssigneeIds.length === 0 && user?.id) setFormAssigneeIds([user.id]); } }} canCreate={canCreate} />}
 
         {formType === 'INSTALL' && (
           <Field label="Order (Optional)" hint="Link to a board order, or leave blank for jobs not yet on the board.">
@@ -299,9 +321,28 @@ function CreateEditModal({
         )}
 
         {formType === 'TIME_OFF' && (
-          <Field label="Team Member">
+          <Field label="Type">
+            <div style={{ display: 'flex', gap: '8px' }}>
+              {Object.entries(TIME_OFF_KINDS).map(([key, label]) => {
+                const on = formTimeOffKind === key;
+                return (
+                  <button key={key} type="button" onClick={() => setFormTimeOffKind(key)} style={{
+                    flex: 1, padding: '10px 8px', borderRadius: '8px',
+                    border: `1.5px solid ${on ? '#f59e0b' : '#222'}`,
+                    background: on ? 'rgba(245,158,11,0.1)' : '#0f0f0f',
+                    color: on ? '#e4e4e4' : '#666',
+                    cursor: 'pointer', fontSize: '13px', fontWeight: on ? 700 : 500, fontFamily: 'inherit',
+                  }}>{label}</button>
+                );
+              })}
+            </div>
+          </Field>
+        )}
+
+        {formType === 'TIME_OFF' && (
+          <Field label="Team Members" hint={isAdmin ? 'Search and select one or more team members.' : undefined}>
             {isAdmin
-              ? <select value={formUserId} onChange={e => setFormUserId(e.target.value)} style={inputSt}><option value="">Select team member...</option>{users.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}</select>
+              ? <AssigneePicker users={users} selected={formAssigneeIds} onChange={setFormAssigneeIds} />
               : <input type="text" value={user?.name || ''} disabled style={{ ...inputSt, color: '#555' }} />
             }
           </Field>
@@ -316,6 +357,12 @@ function CreateEditModal({
         {formType === 'OTHER' && (
           <Field label="Event Label" hint="Describe the event, e.g. On Site Demo, Customer Visit, Product Meeting">
             <input type="text" placeholder="e.g. On Site Demo" value={formTitle} onChange={e => setFormTitle(e.target.value)} style={inputSt} autoFocus />
+          </Field>
+        )}
+
+        {formType === 'OTHER' && (
+          <Field label="People (Optional)" hint="Search and select one or more team members.">
+            <AssigneePicker users={users} selected={formAssigneeIds} onChange={setFormAssigneeIds} />
           </Field>
         )}
 
@@ -343,7 +390,7 @@ function CreateEditModal({
 
         {(formType === 'INSTALL' || formType === 'TIME_OFF' || formType === 'OTHER') && (
           <Field label={formType === 'TIME_OFF' ? 'Reason (Optional)' : 'Notes (Optional)'}>
-            <textarea value={formNotes} onChange={e => setFormNotes(e.target.value)} placeholder={formType === 'TIME_OFF' ? 'e.g. Vacation, Medical leave...' : 'Additional details...'} rows={3} style={{ ...inputSt, resize: 'vertical', lineHeight: 1.5 }} />
+            <textarea value={formNotes} onChange={e => setFormNotes(e.target.value)} placeholder={formType === 'TIME_OFF' ? 'e.g. Family trip, Trade show...' : 'Additional details...'} rows={3} style={{ ...inputSt, resize: 'vertical', lineHeight: 1.5 }} />
           </Field>
         )}
 
@@ -363,8 +410,9 @@ function ViewModal({ event, user, isAdmin, users, saving, err, onEdit, onDelete,
   const color      = EVENT_COLORS[event.type] || { bg: '#888' };
   const canEdit    = isAdmin || event.createdById === user?.id;
   const isSameDay  = toDateStr(event.startDate) === toDateStr(event.endDate);
-  const badgeLabel = TYPE_LABELS[event.type] || event.type;
-  const assignees  = (event.assignees || []).map(a => ({ id: a.id, name: a.name || users.find(u => u.id === a.id)?.name || a.id }));
+  const badgeLabel = event.type === 'TIME_OFF' ? TIME_OFF_KINDS[timeOffKind(event)] : (TYPE_LABELS[event.type] || event.type);
+  const assignees  = eventPeople(event).map(a => ({ id: a.id, name: a.name || users.find(u => u.id === a.id)?.name || a.id }));
+  const peopleLabelText = event.type === 'TIME_OFF' ? 'Team Members' : event.type === 'OTHER' ? 'People' : 'Assigned Employees';
   const displayTitle = buildEventTitle(event);
 
   return (
@@ -386,15 +434,14 @@ function ViewModal({ event, user, isAdmin, users, saving, err, onEdit, onDelete,
           </InfoRow>
         )}
 
-        {event.type === 'INSTALL' && assignees.length > 0 && (
-          <InfoRow label="Assigned Employees">
+        {(event.type === 'INSTALL' || event.type === 'TIME_OFF' || event.type === 'OTHER') && assignees.length > 0 && (
+          <InfoRow label={peopleLabelText}>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '6px' }}>
               {assignees.map(a => <span key={a.id} style={{ padding: '4px 12px', background: '#1a1a1a', border: '1px solid #2a2a2a', borderRadius: '99px', fontSize: '13px', color: '#d0d0d0' }}>{a.name}</span>)}
             </div>
           </InfoRow>
         )}
 
-        {event.type === 'TIME_OFF' && event.user && <InfoRow label="Team Member">{event.user.name}</InfoRow>}
         {event.notes && <InfoRow label={event.type === 'TIME_OFF' ? 'Reason' : 'Notes'}>{event.notes}</InfoRow>}
 
         {event.type === 'INSTALL' && (
@@ -475,6 +522,7 @@ export default function CalendarPage() {
   const [formUserId,      setFormUserId]      = useState('');
   const [formOrderId,     setFormOrderId]     = useState('');
   const [formAssigneeIds, setFormAssigneeIds] = useState([]);
+  const [formTimeOffKind, setFormTimeOffKind] = useState('OUT_OF_OFFICE');
   const [selectedOrder,   setSelectedOrder]   = useState(null);
   const [orderSearch,     setOrderSearch]     = useState('');
   const [orderResults,    setOrderResults]    = useState([]);
@@ -503,7 +551,7 @@ export default function CalendarPage() {
       const data = await res.json();
       setEvents(data.map(e => {
         let tileTitle = buildEventTitle(e);
-        if (e.type === 'INSTALL' && e.assignees?.length > 0) {
+        if ((e.type === 'INSTALL' || e.type === 'OTHER') && e.assignees?.length > 0) {
           const firstNames = e.assignees.map(a => a.name.split(' ')[0]).join(', ');
           tileTitle = `${tileTitle} \u00b7 ${firstNames}`;
         }
@@ -561,7 +609,8 @@ export default function CalendarPage() {
     setFormEndTime(endTime || '10:00');
     setFormTitle(''); setFormNotes('');
     setFormUserId(user?.id || ''); setFormOrderId('');
-    setFormAssigneeIds([]); setSelectedOrder(null);
+    setFormAssigneeIds(defaultType === 'TIME_OFF' && user?.id ? [user.id] : []); setSelectedOrder(null);
+    setFormTimeOffKind('OUT_OF_OFFICE');
     setOrderSearch(''); setOrderResults([]);
     setErr('');
     setModal('create');
@@ -585,7 +634,8 @@ export default function CalendarPage() {
     setFormNotes(e.notes || '');
     setFormUserId(e.userId || '');
     setFormOrderId(e.orderId || '');
-    setFormAssigneeIds(Array.isArray(e.assigneeIds) ? e.assigneeIds : []);
+    setFormAssigneeIds(eventPeople(e).map(p => p.id));
+    setFormTimeOffKind(e.type === 'TIME_OFF' ? timeOffKind(e) : 'OUT_OF_OFFICE');
     const acct = e.order?.account;
     if (e.type === 'INSTALL' && !e.order) {
       const prefix = 'Install \u2014 ';
@@ -609,14 +659,20 @@ export default function CalendarPage() {
 
     const isAllDay = formType === 'TIME_OFF' ? true : formAllDay;
 
+    const timeOffIds = isAdmin ? formAssigneeIds : (user?.id ? [user.id] : []);
+    if (formType === 'TIME_OFF' && timeOffIds.length === 0) {
+      setErr('Select at least one team member');
+      return;
+    }
+
     let autoTitle = formTitle.trim();
     if (formType === 'INSTALL') {
       autoTitle = selectedOrder
         ? `Install \u2014 ${selectedOrder.label}`
         : `Install${formTitle.trim() ? ` — ${formTitle.trim()}` : ''}`;
     } else if (formType === 'TIME_OFF') {
-      const tUser = users.find(u => u.id === formUserId);
-      autoTitle = `${tUser?.name || user?.name || 'Team Member'} \u2014 Out of Office`;
+      const names = timeOffIds.map(id => users.find(u => u.id === id)?.name || (id === user?.id ? user?.name : null));
+      autoTitle = `${peopleLabel(names) || 'Team Member'} \u2014 ${TIME_OFF_KINDS[formTimeOffKind]}`;
     }
 
     let startDate, endDate;
@@ -637,7 +693,8 @@ export default function CalendarPage() {
         type: formType, title: autoTitle, startDate, endDate, allDay: isAllDay,
         notes: formNotes || null,
         ...(formType === 'INSTALL'  && { orderId: formOrderId || null, assigneeIds: formAssigneeIds }),
-        ...(formType === 'TIME_OFF' && { userId: formUserId || user?.id }),
+        ...(formType === 'TIME_OFF' && { userId: timeOffIds[0], assigneeIds: timeOffIds }),
+        ...(formType === 'OTHER'    && { assigneeIds: formAssigneeIds }),
       };
       const isEdit = modal === 'edit';
       const res = await fetch(
@@ -683,6 +740,7 @@ export default function CalendarPage() {
     formAllDay, setFormAllDay, formStartTime, setFormStartTime, formEndTime, setFormEndTime,
     formTitle, setFormTitle, formNotes, setFormNotes,
     formUserId, setFormUserId, formAssigneeIds, setFormAssigneeIds,
+    formTimeOffKind, setFormTimeOffKind,
     orderSearch, setOrderSearch, orderResults, orderLoading,
     selectedOrder, setSelectedOrder, setFormOrderId,
     users, user, isAdmin, canCreate, saving, err,

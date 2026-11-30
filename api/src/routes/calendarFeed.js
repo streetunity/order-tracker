@@ -84,7 +84,9 @@ function buildEventLines(evt, assigneeMap, viewerRole, viewerId) {
   const lines = [];
 
   const isAllDay    = evt.allDay !== false;
-  const isSanitized = evt.type === 'TIME_OFF' && viewerRole === AGENT_ROLE && evt.userId !== viewerId;
+  const evtIds      = parseAssigneeIds(evt.assigneeIds);
+  const timeOffIds  = evtIds.length > 0 ? evtIds : (evt.userId ? [evt.userId] : []);
+  const isSanitized = evt.type === 'TIME_OFF' && viewerRole === AGENT_ROLE && !timeOffIds.includes(viewerId);
 
   lines.push('BEGIN:VEVENT');
   lines.push(`UID:evt-${evt.id}@smt-orders.com`);
@@ -108,14 +110,16 @@ function buildEventLines(evt, assigneeMap, viewerRole, viewerId) {
   if (evt.type === 'INSTALL') {
     if (evt.order?.account?.name)        descParts.push(`Customer: ${evt.order.account.name}`);
     if (evt.order?.account?.contactName) descParts.push(`Contact: ${evt.order.account.contactName}`);
-    const ids = parseAssigneeIds(evt.assigneeIds);
-    if (ids.length > 0) {
-      const names = ids.map(id => assigneeMap[id] || id);
-      descParts.push(`Assigned: ${names.join(', ')}`);
-    }
   }
-  if (evt.type === 'TIME_OFF' && !isSanitized && evt.user?.name) {
-    descParts.push(`Team Member: ${evt.user.name}`);
+  if ((evt.type === 'INSTALL' || evt.type === 'OTHER') && evtIds.length > 0) {
+    descParts.push(`Assigned: ${evtIds.map(id => assigneeMap[id] || id).join(', ')}`);
+  }
+  if (evt.type === 'TIME_OFF' && !isSanitized) {
+    if (evtIds.length > 0) {
+      descParts.push(`Team Members: ${evtIds.map(id => assigneeMap[id] || id).join(', ')}`);
+    } else if (evt.user?.name) {
+      descParts.push(`Team Member: ${evt.user.name}`);
+    }
   }
   if (evt.notes && !isSanitized) descParts.push(evt.notes);
   if (descParts.length > 0) {

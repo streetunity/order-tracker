@@ -28,10 +28,18 @@ function buildTitle(e) {
     return t;
   }
   if (e.type === "TIME_OFF") {
-    const name = e.user?.name || (e.assignees?.[0]?.name);
-    return name ? `${name} — Out of Office` : (e.title || "Out of Office");
+    const names = (e.assignees?.length ? e.assignees.map((a) => a.name) : [e.user?.name]).filter(Boolean);
+    const who = names.length > 1 ? names.map((n) => n.split(" ")[0]).join(", ") : names[0];
+    return who ? `${who} — ${timeOffLabel(e)}` : (e.title || "Out of Office");
+  }
+  if (e.type === "OTHER" && e.assignees?.length) {
+    return `${e.title || "Other"} · ${e.assignees.map((a) => (a.name || "").split(" ")[0]).join(", ")}`;
   }
   return e.title || TYPE_LABELS[e.type] || "Event";
+}
+
+function timeOffLabel(e) {
+  return /Vacation$/.test(e.title || "") ? "Vacation" : "Out of Office";
 }
 
 const dayKey = (d) => {
@@ -142,7 +150,7 @@ export default function MobileCalendarPage() {
                   <div key={e.id} style={{ ...S.card, borderLeftColor: c.bg }}>
                     <div style={S.evTitle}>{buildTitle(e)}</div>
                     <div style={S.evMeta}>{timed ? `${fmtTime(e.startDate)} – ${fmtTime(e.endDate)}` : "All day"}</div>
-                    <span style={{ ...S.tag, background: c.bg, color: c.text }}>{TYPE_LABELS[e.type] || "Event"}</span>
+                    <span style={{ ...S.tag, background: c.bg, color: c.text }}>{e.type === "TIME_OFF" ? timeOffLabel(e) : (TYPE_LABELS[e.type] || "Event")}</span>
                   </div>
                 );
               })}

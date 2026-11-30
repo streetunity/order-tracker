@@ -25,6 +25,20 @@ function parseAssigneeIds(raw) {
   try { return JSON.parse(raw || '[]'); } catch { return []; }
 }
 
+// Event types that carry a list of people in assigneeIds.
+const MULTI_PERSON_TYPES = ['INSTALL', 'TIME_OFF', 'OTHER'];
+
+function cleanIdList(raw) {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter(id => typeof id === 'string' && id.trim()))];
+}
+
+// People on a TIME_OFF event: assigneeIds, falling back to the legacy single userId.
+function timeOffPeopleIds(evt, assigneeIds) {
+  if (assigneeIds.length > 0) return assigneeIds;
+  return evt.userId ? [evt.userId] : [];
+}
+
 function parseEventDate(dateStr, isAllDay) {
   if (isAllDay !== false) {
     const part = String(dateStr).substring(0, 10);
@@ -84,8 +98,8 @@ export function createCalendarRouter(prisma) {
       const sanitized = events.map(e => {
         const assigneeIds = parseAssigneeIds(e.assigneeIds);
         const assignees   = assigneeIds.map(id => ({ id, name: assigneeMap[id] || id }));
-        if (e.type === 'TIME_OFF' && user.role === 'AGENT' && e.userId !== user.id) {
-          return { ...e, assigneeIds, assignees, title: 'Out of Office', user: null, notes: null };
+        if (e.type === 'TIME_OFF' && user.role === 'AGENT' && !timeOffPeopleIds(e, assigneeIds).includes(user.id)) {
+          return { ...e, assigneeIds: [], assignees: [], title: 'Out of Office', user: null, notes: null };
         }
         return { ...e, assigneeIds, assignees };
       });
@@ -150,8 +164,13 @@ export function createCalendarRouter(prisma) {
       if (!allowedRoles.includes(user.role))  return res.status(403).json({ error: 'Insufficient permissions' });
       if (!startDate)                         return res.status(400).json({ error: 'startDate is required' });
 
-      let targetUserId = userId;
-      if (type === 'TIME_OFF' && user.role === 'AGENT') targetUserId = user.id;
+      // People on the event. Agents may only put themselves out of office.
+      let people = cleanIdList(assigneeIds);
+      if (type === 'TIME_OFF') {
+        if (user.role === 'AGENT') people = [user.id];
+        else if (people.length === 0 && userId) people = [userId];
+        if (people.length === 0) people = [user.id];
+      }
 
       const isAllDay  = allDay !== false;
       const startUTC  = parseEventDate(startDate, isAllDay);
@@ -165,8 +184,8 @@ export function createCalendarRouter(prisma) {
           endDate:          endUTC,
           allDay:           isAllDay,
           orderId:          type === 'INSTALL'  ? (orderId || null)      : null,
-          userId:           type === 'TIME_OFF' ? (targetUserId || null) : null,
-          assigneeIds:      type === 'INSTALL'  ? JSON.stringify(Array.isArray(assigneeIds) ? assigneeIds : []) : '[]',
+          userId:           type === 'TIME_OFF' ? (people[0] || null) : null,
+          assigneeIds:      MULTI_PERSON_TYPES.includes(type) ? JSON.stringify(people) : '[]',
           createdById:      user.id,
           notes:            notes || null,
           customerNotified: false,
@@ -209,6 +228,19 @@ export function createCalendarRouter(prisma) {
       const startUTC = startDate ? parseEventDate(startDate, existing.allDay) : undefined;
       const endUTC   = endDate   ? parseEventDate(endDate,   existing.allDay) : undefined;
 
+      // People update (agents cannot reassign a TIME_OFF event to someone else).
+      let peopleUpdate = {};
+      if (assigneeIds !== undefined && MULTI_PERSON_TYPES.includes(existing.type)) {
+        const people = cleanIdList(assigneeIds);
+        if (existing.type === 'TIME_OFF') {
+          if (user.role !== 'AGENT' && people.length > 0) {
+            peopleUpdate = { assigneeIds: JSON.stringify(people), userId: people[0] };
+          }
+        } else {
+          peopleUpdate = { assigneeIds: JSON.stringify(people) };
+        }
+      }
+
       const updated = await prisma.calendarEvent.update({
         where: { id },
         data: {
@@ -216,9 +248,7 @@ export function createCalendarRouter(prisma) {
           ...(startUTC    !== undefined && { startDate: startUTC }),
           ...(endUTC      !== undefined && { endDate:   endUTC }),
           ...(notes       !== undefined && { notes }),
-          ...(assigneeIds !== undefined && existing.type === 'INSTALL' && {
-            assigneeIds: JSON.stringify(Array.isArray(assigneeIds) ? assigneeIds : []),
-          }),
+          ...peopleUpdate,
         },
         include: {
           order:     { select: { id: true, account: { select: { name: true, contactName: true } } } },
