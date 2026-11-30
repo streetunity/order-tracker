@@ -33,13 +33,13 @@ const CREATE_PERMISSIONS = {
 
 const ADMIN_ROLES = ['SUPER_ADMIN', 'ADMIN', 'ACCOUNTANT'];
 
-// Paydays: every other Friday, anchored on Fri Nov 20 2026 (local date).
+// Paydays: every other Friday, anchored on Fri Nov 20 2026 (local date), forward and back.
 const PAYDAY_ANCHOR_UTC = Date.UTC(2026, 10, 20);
 const PAYDAY_INTERVAL_DAYS = 14;
 function isPayday(date) {
   const t = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
   const diff = Math.round((t - PAYDAY_ANCHOR_UTC) / 86400000);
-  return diff >= 0 && diff % PAYDAY_INTERVAL_DAYS === 0;
+  return diff % PAYDAY_INTERVAL_DAYS === 0;
 }
 const NAV_HEIGHT = 64;
 
