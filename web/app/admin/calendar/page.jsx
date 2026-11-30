@@ -32,6 +32,15 @@ const CREATE_PERMISSIONS = {
 };
 
 const ADMIN_ROLES = ['SUPER_ADMIN', 'ADMIN', 'ACCOUNTANT'];
+
+// Paydays: every other Friday, anchored on Fri Nov 20 2026 (local date).
+const PAYDAY_ANCHOR_UTC = Date.UTC(2026, 10, 20);
+const PAYDAY_INTERVAL_DAYS = 14;
+function isPayday(date) {
+  const t = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  const diff = Math.round((t - PAYDAY_ANCHOR_UTC) / 86400000);
+  return diff >= 0 && diff % PAYDAY_INTERVAL_DAYS === 0;
+}
 const NAV_HEIGHT = 64;
 
 function getAuthHeaders() {
@@ -698,6 +707,8 @@ export default function CalendarPage() {
           .cal-wrap .fc-daygrid-day { background: #0d0d0d; transition: background 0.12s; }
           .cal-wrap .fc-daygrid-day:hover { background: #131313; }
           .cal-wrap .fc-daygrid-day-top { padding: 8px 10px 2px; justify-content: flex-end; }
+          .cal-wrap .fc-daygrid-day.smt-payday .fc-daygrid-day-frame { position: relative; }
+          .cal-wrap .fc-daygrid-day.smt-payday .fc-daygrid-day-frame::after { content: '$'; position: absolute; top: 2px; right: 3px; font-size: 11px; font-weight: 800; line-height: 1; color: #22c55e; pointer-events: none; }
           .cal-wrap .fc-daygrid-day-number { color: #555; text-decoration: none; font-size: 13px; font-weight: 500; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border-radius: 50%; transition: all 0.12s; }
           .cal-wrap .fc-day-other { background: #090909; }
           .cal-wrap .fc-day-other .fc-daygrid-day-number { color: #252525; }
@@ -779,6 +790,7 @@ export default function CalendarPage() {
             slotMaxTime="19:00:00"
             slotLabelInterval="01:00:00"
             nowIndicator={true}
+            dayCellClassNames={arg => (isPayday(arg.date) ? ['smt-payday'] : [])}
             dateClick={info => {
               if (!canCreate('INSTALL') && !canCreate('TIME_OFF') && !canCreate('OTHER') && !canCreate('BLOCKED')) return;
               if (info.allDay) {
