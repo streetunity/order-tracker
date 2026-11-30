@@ -2,6 +2,7 @@ import express from 'express';
 import { PrismaClient } from '@prisma/client';
 import { markItemAsOrdered, unmarkItemAsOrdered } from '../ordered-endpoints.js';
 import { isManufacturer, isAdminOrHigher } from '../utils/roleHelpers.js';
+import { DELIVERED_STAGES, syncReferenceForOrder } from '../services/referenceService.js';
 import { 
   canAccessItem, 
   canCreateItems, 
@@ -583,6 +584,9 @@ export function createItemsRouter() {
         }
       }
 
+      // Customer reference map: add the customer once a machine is delivered
+      if (stageChanged && DELIVERED_STAGES.includes(data.currentStage)) syncReferenceForOrder(prisma, orderId);
+
       // Calculate ETA if item moved to MANUFACTURING, was marked as ordered (and not in PENDING_FUNDING),
       // OR if extended shipping was toggled (need to recalculate)
       const shouldCalculateETA = movedToManufacturing || 
@@ -818,6 +822,9 @@ export function createItemsRouter() {
           }
         });
       });
+
+      // Customer reference map: add the customer once a machine is delivered
+      if (DELIVERED_STAGES.includes(nextStage)) syncReferenceForOrder(prisma, orderId);
 
       // CRITICAL: Trigger commission payout if stage matches payout trigger AND item is ordered
       try {

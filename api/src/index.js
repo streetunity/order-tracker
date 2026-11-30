@@ -62,6 +62,7 @@ import { createCalendarFeedRouter } from './routes/calendarFeed.js';
 import { createExternalRouter } from './routes/external.js';
 import { createSurveyPublicRouter } from './routes/surveyPublic.js';
 import { createSurveysRouter } from './routes/surveys.js';
+import { createReferencesRouter } from './routes/references.js';
 
 const prisma = new PrismaClient();
 const app = express();
@@ -180,6 +181,7 @@ const calendarFeedRouter       = createCalendarFeedRouter(prisma);
 const externalRouter           = createExternalRouter();
 const surveyPublicRouter       = createSurveyPublicRouter(prisma);
 const surveysRouter            = createSurveysRouter(prisma);
+const referencesRouter         = createReferencesRouter(prisma);
 
 app.get('/health', (req, res) => res.json({ status: 'OK', timestamp: new Date(), environment: process.env.NODE_ENV || 'development' }));
 
@@ -318,6 +320,9 @@ app.use('/comprehensive-audit', authGuard, nonManufacturerGuard, auditRouter);
 app.use('/notifications', authGuard, notificationsRouter);
 
 app.use('/surveys', authGuard, nonManufacturerGuard, surveysRouter);
+
+// Customer reference map (role check inside the router)
+app.use('/references', referencesRouter);
 
 app.use('/commissions/payouts', authGuard, commissionPayoutsRouter);
 app.use('/commission-settings', authGuard, commissionSettingsRouter);

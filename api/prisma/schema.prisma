@@ -218,6 +218,7 @@ model Account {
   updatedAt DateTime  @updatedAt
   orders    Order[]
   Customer  Customer?
+  reference ReferenceCustomer?
 }
 
 model Order {
@@ -1921,4 +1922,75 @@ model SurveyAnswer {
 
   @@index([surveyId])
   @@index([questionKey])
+}
+
+
+// ── Customer reference map ─────────────────────────────────────────────────
+// One row per customer shown on the reference map. Board customers are linked
+// to their Account (added automatically once a machine reaches DELIVERED);
+// customers from before the board are added manually or by CSV import.
+model ReferenceCustomer {
+  id              String    @id @default(cuid())
+  accountId       String?   @unique
+  account         Account?  @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  source          String    @default("BOARD") // BOARD | MANUAL | IMPORT
+
+  companyName     String
+  contactName     String?
+  title           String?
+  phone           String?
+  email           String?
+
+  street          String?
+  city            String?
+  state           String?
+  zip             String?
+  latitude        Float?
+  longitude       Float?
+  geocodeStatus   String    @default("PENDING") // PENDING | OK | APPROX | FAILED | MANUAL
+  geocodedAt      DateTime?
+
+  referenceStatus String    @default("ASK_FIRST") // GREAT | ASK_FIRST | DO_NOT_USE
+  notes           String?
+  isActive        Boolean   @default(true)
+
+  createdById     String?
+  createdByName   String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  machines        ReferenceMachine[]
+  calls           ReferenceCall[]
+
+  @@index([isActive])
+  @@index([state])
+  @@index([referenceStatus])
+}
+
+model ReferenceMachine {
+  id            String            @id @default(cuid())
+  referenceId   String
+  reference     ReferenceCustomer @relation(fields: [referenceId], references: [id], onDelete: Cascade)
+  model         String
+  quantity      Int               @default(1)
+  yearInstalled Int?
+  notes         String?
+  sortOrder     Int               @default(0)
+  createdAt     DateTime          @default(now())
+
+  @@index([referenceId])
+}
+
+model ReferenceCall {
+  id           String            @id @default(cuid())
+  referenceId  String
+  reference    ReferenceCustomer @relation(fields: [referenceId], references: [id], onDelete: Cascade)
+  calledAt     DateTime          @default(now())
+  prospect     String?
+  note         String?
+  loggedById   String?
+  loggedByName String?
+  createdAt    DateTime          @default(now())
+
+  @@index([referenceId])
 }

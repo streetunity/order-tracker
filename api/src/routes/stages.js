@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { STAGES, canAdvance } from '../state.js';
 import { isManufacturer } from '../utils/roleHelpers.js';
 import { isItemVisibleToManufacturer } from '../helpers/manufacturerVisibility.js';
+import { DELIVERED_STAGES, syncReferenceForOrder } from '../services/referenceService.js';
 
 const prisma = new PrismaClient();
 
@@ -94,6 +95,9 @@ export function createStagesRouter() {
       } catch (scheduleError) {
         console.error('Error firing invoice schedule trigger:', scheduleError);
       }
+
+      // Customer reference map: add the customer once a machine is delivered
+      if (DELIVERED_STAGES.includes(nextStage)) syncReferenceForOrder(prisma, order.id);
 
       res.json({ ok: true, event });
     } catch (e) {
@@ -222,6 +226,9 @@ export function createStagesRouter() {
           console.error('Stage trigger check error:', e);
         }
       }
+
+      // Customer reference map: add the customer once a machine is delivered
+      if (DELIVERED_STAGES.includes(nextStage)) syncReferenceForOrder(prisma, orderId);
 
       res.json({ ok: true, event });
     } catch (e) {
