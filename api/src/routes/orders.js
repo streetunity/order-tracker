@@ -1,6 +1,7 @@
 import express from 'express';
 import { newTrackingToken } from '../state.js';
 import { isAdminOrHigher, isManufacturer, isBroker, isReadOnly } from '../utils/roleHelpers.js';
+import { manufacturerItemWhere, isItemVisibleToManufacturer } from '../helpers/manufacturerVisibility.js';
 
 export function createOrdersRouter(prisma) {
   const router = express.Router();
@@ -22,11 +23,7 @@ export function createOrdersRouter(prisma) {
       }
 
       // Only show orders that have at least one item assigned to this manufacturer
-      where.items = {
-        some: {
-          manufacturerId: user.manufacturer.id
-        }
-      };
+      where.items = { some: manufacturerItemWhere(user.manufacturer.id) };
 
       console.log(`[MANUFACTURER FILTER] User: ${user.name}, Manufacturer ID: ${user.manufacturer.id}, Filtering orders by assigned items`);
       return where;
@@ -69,9 +66,7 @@ export function createOrdersRouter(prisma) {
         where: { id: orderId },
         include: {
           items: {
-            where: {
-              manufacturerId: user.manufacturer.id
-            },
+            where: manufacturerItemWhere(user.manufacturer.id),
             select: { id: true }
           }
         }
@@ -232,7 +227,7 @@ export function createOrdersRouter(prisma) {
       if (isManufacturer(req.user.role) && req.user.manufacturer) {
         filteredOrders = orders.map(order => ({
           ...order,
-          items: order.items.filter(item => item.manufacturerId === req.user.manufacturer.id)
+          items: order.items.filter(item => isItemVisibleToManufacturer(item, req.user.manufacturer.id))
         })).filter(order => order.items.length > 0); // Remove orders with no assigned items
       }
 
@@ -336,7 +331,7 @@ export function createOrdersRouter(prisma) {
       
       // For manufacturers, filter items to only show assigned ones
       if (isManufacturer(req.user.role) && req.user.manufacturer) {
-        order.items = order.items.filter(item => item.manufacturerId === req.user.manufacturer.id);
+        order.items = order.items.filter(item => isItemVisibleToManufacturer(item, req.user.manufacturer.id));
       }
       
       const auditLogs = await prisma.auditLog.findMany({

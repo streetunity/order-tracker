@@ -2,6 +2,7 @@
 // Permission and access control helpers for items
 
 import { isManufacturer, isAdminOrHigher } from '../utils/roleHelpers.js';
+import { isItemVisibleToManufacturer, MANUFACTURER_VISIBILITY_SELECT } from './manufacturerVisibility.js';
 
 // Helper to check if user can access a specific item
 export async function canAccessItem(user, itemId, prisma) {
@@ -14,11 +15,11 @@ export async function canAccessItem(user, itemId, prisma) {
     
     const item = await prisma.orderItem.findUnique({
       where: { id: itemId },
-      select: { manufacturerId: true }
+      select: MANUFACTURER_VISIBILITY_SELECT
     });
     
     if (!item) return false;
-    const hasAccess = item.manufacturerId === user.manufacturer.id;
+    const hasAccess = isItemVisibleToManufacturer(item, user.manufacturer.id);
     
     if (!hasAccess) {
       console.log(`[ACCESS DENIED] Manufacturer ${user.name} tried to access item ${itemId} not assigned to them`);

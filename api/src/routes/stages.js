@@ -2,6 +2,7 @@ import express from 'express';
 import { PrismaClient } from '@prisma/client';
 import { STAGES, canAdvance } from '../state.js';
 import { isManufacturer } from '../utils/roleHelpers.js';
+import { isItemVisibleToManufacturer } from '../helpers/manufacturerVisibility.js';
 
 const prisma = new PrismaClient();
 
@@ -127,7 +128,7 @@ export function createStagesRouter() {
           return res.status(403).json({ error: 'Your user account is not linked to a manufacturer profile.' });
         }
         
-        if (item.manufacturerId !== req.user.manufacturer.id) {
+        if (!isItemVisibleToManufacturer(item, req.user.manufacturer.id)) {
           return res.status(403).json({ 
             error: 'Access denied. You can only update stage for items assigned to your manufacturer.' 
           });

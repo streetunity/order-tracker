@@ -1,5 +1,6 @@
 import express from 'express';
 import { PrismaClient } from '@prisma/client';
+import { isItemVisibleToManufacturer } from '../helpers/manufacturerVisibility.js';
 
 const prisma = new PrismaClient();
 
@@ -29,6 +30,9 @@ export function createMeasurementsRouter() {
         select: { 
           id: true, 
           orderId: true,
+          manufacturerId: true,
+          isOrdered: true,
+          currentStage: true,
           height: true,
           width: true,
           length: true,
@@ -39,6 +43,9 @@ export function createMeasurementsRouter() {
       });
       
       if (!item || item.orderId !== orderId) {
+        return res.status(404).json({ error: 'Item not found for this order' });
+      }
+      if (req.user?.role === 'MANUFACTURER' && !isItemVisibleToManufacturer(item, req.user.manufacturer?.id)) {
         return res.status(404).json({ error: 'Item not found for this order' });
       }
       
@@ -148,10 +155,13 @@ export function createMeasurementsRouter() {
       // Verify item exists and belongs to order
       const item = await prisma.orderItem.findUnique({
         where: { id: itemId },
-        select: { id: true, orderId: true }
+        select: { id: true, orderId: true, manufacturerId: true, isOrdered: true, currentStage: true }
       });
       
       if (!item || item.orderId !== orderId) {
+        return res.status(404).json({ error: 'Item not found for this order' });
+      }
+      if (req.user?.role === 'MANUFACTURER' && !isItemVisibleToManufacturer(item, req.user.manufacturer?.id)) {
         return res.status(404).json({ error: 'Item not found for this order' });
       }
       
@@ -236,6 +246,9 @@ export function createMeasurementsRouter() {
         },
         select: {
           id: true,
+          manufacturerId: true,
+          isOrdered: true,
+          currentStage: true,
           height: true,
           width: true,
           length: true,
@@ -246,6 +259,10 @@ export function createMeasurementsRouter() {
       });
       
       if (existingItems.length !== items.length) {
+        return res.status(400).json({ error: 'Some items do not belong to this order' });
+      }
+      if (req.user?.role === 'MANUFACTURER' &&
+          existingItems.some(it => !isItemVisibleToManufacturer(it, req.user.manufacturer?.id))) {
         return res.status(400).json({ error: 'Some items do not belong to this order' });
       }
       

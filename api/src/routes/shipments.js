@@ -2,6 +2,7 @@ import express from 'express';
 import multer from 'multer';
 import { PrismaClient } from '@prisma/client';
 import { authGuard } from '../middleware/auth.js';
+import { manufacturerItemWhere, isItemVisibleToManufacturer, MANUFACTURER_VISIBILITY_SELECT } from '../helpers/manufacturerVisibility.js';
 import { uploadFileToS3, deleteFileFromS3, getSignedDownloadUrl, validateFile } from '../services/fileUploadService.js';
 import {
   DOCUMENT_TYPES, DOCUMENT_TYPE_LABELS, REQUIRED_DOCUMENT_TYPES, BROKER_DOCUMENT_TYPES,
@@ -81,7 +82,7 @@ function manufacturerScopeForShipments(req) {
   if (req.user.role !== 'MANUFACTURER') return {};
   return {
     OR: [
-      { items: { some: { manufacturerId: req.user.manufacturer.id, archivedAt: null } } },
+      { items: { some: { ...manufacturerItemWhere(req.user.manufacturer.id), archivedAt: null } } },
       { createdByUserId: req.user.id },
     ],
   };
@@ -94,7 +95,7 @@ function manufacturerItemFilter(req) {
   if (req.user.role !== 'MANUFACTURER') return { archivedAt: null };
   return {
     archivedAt: null,
-    manufacturerId: req.user.manufacturer.id,
+    ...manufacturerItemWhere(req.user.manufacturer.id),
   };
 }
 
@@ -301,7 +302,7 @@ router.get('/stats', authGuard, requireShipmentViewer, async (req, res) => {
       archivedAt: null
     };
     if (isManufacturer) {
-      itemStatsWhere.manufacturerId = req.user.manufacturer.id;
+      itemStatsWhere.AND = [manufacturerItemWhere(req.user.manufacturer.id)];
     }
     const itemStats = await prisma.orderItem.aggregate({
       where: itemStatsWhere,
@@ -340,7 +341,7 @@ router.get('/search-items', authGuard, requireInternalStaffOrManufacturer, async
     };
 
     if (req.user.role === 'MANUFACTURER') {
-      where.manufacturerId = req.user.manufacturer.id;
+      where.AND = [manufacturerItemWhere(req.user.manufacturer.id)];
     }
 
     if (stage) {
@@ -688,7 +689,7 @@ async function manufacturerCanAccessShipment(req, shipmentId) {
     where: {
       id: shipmentId,
       OR: [
-        { items: { some: { manufacturerId: req.user.manufacturer.id, archivedAt: null } } },
+        { items: { some: { ...manufacturerItemWhere(req.user.manufacturer.id), archivedAt: null } } },
         { createdByUserId: req.user.id },
       ],
     },
@@ -730,7 +731,7 @@ router.post('/:id/link-item', authGuard, requireInternalStaffOrManufacturer, asy
 
     // Manufacturer guards: item must belong to them AND they must have access to the shipment.
     if (req.user.role === 'MANUFACTURER') {
-      if (item.manufacturerId !== req.user.manufacturer.id) {
+      if (!isItemVisibleToManufacturer(item, req.user.manufacturer.id)) {
         return res.status(403).json({ error: 'You can only link items assigned to you' });
       }
       if (!(await manufacturerCanAccessShipment(req, id))) {
@@ -799,7 +800,7 @@ router.post('/:id/unlink-item', authGuard, requireInternalStaffOrManufacturer, a
     }
 
     // Manufacturer guard: item must belong to them.
-    if (req.user.role === 'MANUFACTURER' && item.manufacturerId !== req.user.manufacturer.id) {
+    if (req.user.role === 'MANUFACTURER' && !isItemVisibleToManufacturer(item, req.user.manufacturer.id)) {
       return res.status(403).json({ error: 'You can only unlink items assigned to you' });
     }
 
@@ -837,7 +838,7 @@ async function manufacturerHasShipmentAccess(req, shipmentId) {
   const hasItem = await prisma.orderItem.findFirst({
     where: {
       shipmentId,
-      manufacturerId: req.user.manufacturer.id,
+      ...manufacturerItemWhere(req.user.manufacturer.id),
       archivedAt: null,
     },
     select: { id: true },
@@ -856,9 +857,9 @@ async function manufacturerOwnsItem(req, itemId) {
   if (req.user.role !== 'MANUFACTURER') return true;
   const item = await prisma.orderItem.findUnique({
     where: { id: itemId },
-    select: { manufacturerId: true },
+    select: MANUFACTURER_VISIBILITY_SELECT,
   });
-  return !!item && item.manufacturerId === req.user.manufacturer.id;
+  return isItemVisibleToManufacturer(item, req.user.manufacturer.id);
 }
 
 /**
@@ -885,7 +886,7 @@ router.get('/:id/documents', authGuard, requireShipmentViewer, async (req, res) 
       const myItems = await prisma.orderItem.findMany({
         where: {
           shipmentId: id,
-          manufacturerId: req.user.manufacturer.id,
+          ...manufacturerItemWhere(req.user.manufacturer.id),
           archivedAt: null,
         },
         select: { id: true },

@@ -9,6 +9,7 @@
 
 import express from 'express';
 import { authGuard } from '../middleware/auth.js';
+import { manufacturerItemWhere } from '../helpers/manufacturerVisibility.js';
 import { sendInstallEmail } from '../services/calendarEmailService.js';
 
 const CREATE_PERMISSIONS = {
@@ -111,6 +112,10 @@ export function createCalendarRouter(prisma) {
         ],
       };
       if (user.role === 'AGENT') where.sku = user.name;
+      if (user.role === 'MANUFACTURER') {
+        if (!user.manufacturer?.id) return res.json([]);
+        where.items = { some: manufacturerItemWhere(user.manufacturer.id) };
+      }
 
       const orders = await prisma.order.findMany({
         where,

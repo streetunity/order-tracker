@@ -3,6 +3,7 @@ import multer from "multer";
 import { PrismaClient } from "@prisma/client";
 import { uploadFileToS3, deleteFileFromS3, getSignedDownloadUrl, validateFile } from "../services/fileUploadService.js";
 import { authGuard } from "../middleware/auth.js";
+import { manufacturerItemWhere, isItemVisibleToManufacturer, MANUFACTURER_VISIBILITY_SELECT } from "../helpers/manufacturerVisibility.js";
 import {
   DOCUMENT_TYPES, DOCUMENT_TYPE_LABELS, REQUIRED_DOCUMENT_TYPES, BROKER_DOCUMENT_TYPES,
   getDocumentsForItem, resolveDocumentById, deleteResolvedDocument, buildChecklist
@@ -57,7 +58,7 @@ router.post("/items/:itemId/documents", authGuard, upload.single('file'), async 
     if (req.user.role === 'AGENT' && item.order.sku !== req.user.name) {
       return res.status(403).json({ error: "Not authorized to upload to this item" });
     }
-    if (req.user.role === 'MANUFACTURER' && item.manufacturerId !== req.user.id) {
+    if (req.user.role === 'MANUFACTURER' && !isItemVisibleToManufacturer(item, req.user.manufacturer?.id)) {
       return res.status(403).json({ error: "Not authorized to upload to this item" });
     }
 
@@ -281,7 +282,7 @@ router.get("/manufacturer/item/:itemId/documents", authGuard, async (req, res) =
       where: { id: itemId }
     });
 
-    if (!item || item.manufacturerId !== manufacturerId) {
+    if (!isItemVisibleToManufacturer(item, manufacturerId)) {
       return res.status(403).json({ error: "Item not assigned to you" });
     }
 
@@ -296,7 +297,7 @@ router.get("/manufacturer/item/:itemId/documents", authGuard, async (req, res) =
 
     if (item.shipmentId) {
       const myItems = await prisma.orderItem.findMany({
-        where: { shipmentId: item.shipmentId, manufacturerId, archivedAt: null },
+        where: { shipmentId: item.shipmentId, ...manufacturerItemWhere(manufacturerId), archivedAt: null },
         select: { id: true },
       });
       const myItemIds = new Set(myItems.map(i => i.id));
@@ -359,7 +360,7 @@ router.post("/manufacturer/item/:itemId/documents", authGuard, upload.single('fi
       }
     });
 
-    if (!item || item.manufacturerId !== manufacturerId) {
+    if (!isItemVisibleToManufacturer(item, manufacturerId)) {
       return res.status(403).json({ error: "Item not assigned to you" });
     }
 
@@ -447,9 +448,9 @@ router.get("/manufacturer/item/:itemId/documents/:documentId/download", authGuar
     // Verify the requesting item belongs to this manufacturer.
     const item = await prisma.orderItem.findUnique({
       where: { id: itemId },
-      select: { manufacturerId: true, shipmentId: true }
+      select: { ...MANUFACTURER_VISIBILITY_SELECT, shipmentId: true }
     });
-    if (!item || item.manufacturerId !== manufacturerId) {
+    if (!isItemVisibleToManufacturer(item, manufacturerId)) {
       return res.status(403).json({ error: "Item not assigned to you" });
     }
 
@@ -466,9 +467,9 @@ router.get("/manufacturer/item/:itemId/documents/:documentId/download", authGuar
     if (resolved.table === 'ItemDocument') {
       const docItem = await prisma.orderItem.findUnique({
         where: { id: resolved.document.itemId },
-        select: { manufacturerId: true }
+        select: MANUFACTURER_VISIBILITY_SELECT
       });
-      if (!docItem || docItem.manufacturerId !== manufacturerId) {
+      if (!isItemVisibleToManufacturer(docItem, manufacturerId)) {
         return res.status(403).json({ error: "Not authorized" });
       }
     }
@@ -504,7 +505,7 @@ router.delete("/manufacturer/item/:itemId/documents/:documentId", authGuard, asy
         }
       }
     });
-    if (!item || item.manufacturerId !== manufacturerId) {
+    if (!isItemVisibleToManufacturer(item, manufacturerId)) {
       return res.status(403).json({ error: "Item not assigned to you" });
     }
 
@@ -520,9 +521,9 @@ router.delete("/manufacturer/item/:itemId/documents/:documentId", authGuard, asy
     if (resolved.table === 'ItemDocument') {
       const docItem = await prisma.orderItem.findUnique({
         where: { id: resolved.document.itemId },
-        select: { manufacturerId: true }
+        select: MANUFACTURER_VISIBILITY_SELECT
       });
-      if (!docItem || docItem.manufacturerId !== manufacturerId) {
+      if (!isItemVisibleToManufacturer(docItem, manufacturerId)) {
         return res.status(403).json({ error: "Not authorized" });
       }
     }
