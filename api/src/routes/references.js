@@ -24,6 +24,7 @@ import {
   machineType, boardMachinesFromOrders,
   geocodeReference, queueGeocode, syncAllDeliveredAccounts, queuePendingGeocodes,
   parseCsv, parseMachines, parseStatus, normalizeCompany,
+  normalizeCountry, inferCountry, cleanState,
 } from '../services/referenceService.js';
 
 const ALLOWED_ROLES = ['SUPER_ADMIN', 'ADMIN', 'ACCOUNTANT', 'AGENT'];
@@ -37,7 +38,8 @@ function referenceGuard(req, res, next) {
 }
 
 const str = v => (typeof v === 'string' ? (v.trim() || null) : v == null ? null : String(v).trim() || null);
-const ADDRESS_FIELDS = ['street', 'city', 'state', 'zip'];
+const ADDRESS_FIELDS = ['street', 'city', 'state', 'zip', 'country'];
+const COUNTRIES = ['US', 'CA', 'MX'];
 const EDIT_FIELDS = ['companyName', 'contactName', 'title', 'phone', 'email', ...ADDRESS_FIELDS, 'notes'];
 
 function pickFields(body) {
@@ -45,7 +47,10 @@ function pickFields(body) {
   for (const f of EDIT_FIELDS) {
     if (body[f] !== undefined) data[f] = str(body[f]);
   }
-  if (data.state) data.state = data.state.toUpperCase();
+  if (data.state) data.state = cleanState(data.state);
+  if (body.country !== undefined) {
+    data.country = COUNTRIES.includes(body.country) ? body.country : normalizeCountry(body.country);
+  }
   if (body.referenceStatus !== undefined) {
     if (!REFERENCE_STATUSES.includes(body.referenceStatus)) throw Object.assign(new Error('Invalid reference status'), { status: 400 });
     data.referenceStatus = body.referenceStatus;
@@ -145,7 +150,7 @@ export function createReferencesRouter(prisma) {
 
   router.get('/zip/:zip', async (req, res) => {
     try {
-      const hit = await geocodeZip(req.params.zip);
+      const hit = await geocodeZip(req.params.zip, COUNTRIES.includes(req.query.country) ? req.query.country : undefined);
       if (!hit) return res.status(404).json({ error: 'ZIP not found' });
       res.json(hit);
     } catch (e) {
@@ -176,7 +181,7 @@ export function createReferencesRouter(prisma) {
         const acct = accountByName.get(key);
         const ref = refByName.get(key) || (acct && refByAccount.get(acct.id));
         const machines = parseMachines(row.machines);
-        const base = { row: i + 2, company, city: str(row.city), state: str(row.state)?.toUpperCase(), machines: machines.length };
+        const base = { row: i + 2, company, city: str(row.city), state: cleanState(row.state), country: inferCountry({ country: row.country ? normalizeCountry(row.country) : null, state: row.state, zip: row.zip }), machines: machines.length };
         if (ref) return { ...base, action: 'MERGE', referenceId: ref.id, matchedName: ref.companyName, reason: ref.isActive ? 'Already on the map' : 'Was removed from the map; will be restored' };
         if (acct) return { ...base, action: 'LINK', accountId: acct.id, matchedName: acct.name, reason: 'Matches a board customer' };
         return { ...base, action: 'CREATE' };
@@ -196,15 +201,17 @@ export function createReferencesRouter(prisma) {
         if (p.action === 'SKIP') { results.push(p); continue; }
         const fields = {
           contactName: str(row.contact_name), title: str(row.title), phone: str(row.phone), email: str(row.email),
-          street: str(row.street), city: str(row.city), state: str(row.state)?.toUpperCase() || null, zip: str(row.zip),
+          street: str(row.street), city: str(row.city), state: cleanState(row.state), zip: str(row.zip),
           notes: str(row.notes),
         };
+        const country = p.country;
         const status = parseStatus(row.reference_status);
         const machines = parseMachines(row.machines);
 
         if (p.action === 'MERGE') {
           const cur = await prisma.referenceCustomer.findUnique({ where: { id: p.referenceId }, include: { machines: true } });
           const data = { isActive: true };
+          if (!cur.street && fields.street && country !== cur.country) data.country = country;
           for (const [k, v] of Object.entries(fields)) {
             if (v && !cur[k]) data[k] = v;
             if (k === 'notes' && v && cur.notes && !cur.notes.includes(v)) data.notes = `${cur.notes}\n${v}`;
@@ -225,6 +232,7 @@ export function createReferencesRouter(prisma) {
         const created = await prisma.referenceCustomer.create({
           data: {
             ...fields,
+            country,
             companyName: p.company,
             accountId: p.action === 'LINK' ? p.accountId : null,
             source: p.action === 'LINK' ? 'BOARD' : 'IMPORT',
@@ -268,6 +276,7 @@ export function createReferencesRouter(prisma) {
       const data = pickFields(req.body || {});
       if (!data.companyName) return res.status(400).json({ error: 'Company name is required' });
       const machines = cleanMachines(req.body.machines);
+      if (!data.country) data.country = inferCountry({ state: data.state, zip: data.zip });
       const created = await prisma.referenceCustomer.create({
         data: {
           ...data,

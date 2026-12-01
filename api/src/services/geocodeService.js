@@ -1,9 +1,10 @@
 // api/src/services/geocodeService.js
 // Address -> lat/lng for the customer reference map.
 //
-// 1. US Census geocoder (free, no key) for full street addresses -> status OK
+// Countries: US, CA (Canada), MX (Mexico).
+// 1. US Census geocoder (free, no key) for full US street addresses -> status OK
 // 2. OpenStreetMap Nominatim for structured address -> status OK
-// 3. Nominatim by ZIP, then by city/state -> status APPROX
+// 3. Nominatim by postal code, then by city/state -> status APPROX
 //
 // Nominatim's usage policy allows ~1 request/second with an identifying
 // User-Agent, so every Nominatim call goes through a single throttled queue.
@@ -40,12 +41,28 @@ async function censusOneLine(address) {
 let nominatimChain = Promise.resolve();
 let lastNominatimAt = 0;
 
-function nominatim(params) {
+export const COUNTRIES = ['US', 'CA', 'MX'];
+
+const CA_POSTAL = /^([A-Za-z]\d[A-Za-z])\s*-?\s*(\d[A-Za-z]\d)$/;
+
+// Normalize a postal code; returns { code, country } or null.
+// Canadian codes are recognized by format; 5 digits are US unless told MX.
+export function normalizePostal(raw, country) {
+  const t = clean(raw);
+  if (!t) return null;
+  const ca = t.match(CA_POSTAL);
+  if (ca) return { code: `${ca[1]} ${ca[2]}`.toUpperCase(), country: 'CA' };
+  const five = t.match(/^(\d{5})(?:-\d{4})?$/);
+  if (five) return { code: five[1], country: country === 'MX' ? 'MX' : 'US' };
+  return null;
+}
+
+function nominatim(params, country = 'US') {
   const run = async () => {
     const wait = Math.max(0, lastNominatimAt + 1100 - Date.now());
     if (wait) await new Promise(r => setTimeout(r, wait));
     lastNominatimAt = Date.now();
-    const qs = new URLSearchParams({ format: 'json', limit: '1', countrycodes: 'us', ...params });
+    const qs = new URLSearchParams({ format: 'json', limit: '1', countrycodes: String(country).toLowerCase(), ...params });
     try {
       const data = await fetchJson(`${NOMINATIM_URL}?${qs}`, { 'User-Agent': USER_AGENT });
       const hit = Array.isArray(data) ? data[0] : null;
@@ -63,12 +80,13 @@ function nominatim(params) {
 
 const zipCache = new Map();
 
-export async function geocodeZip(zip) {
-  const z = clean(zip).slice(0, 5);
-  if (!/^\d{5}$/.test(z)) return null;
-  if (zipCache.has(z)) return zipCache.get(z);
-  const hit = await nominatim({ postalcode: z });
-  if (hit) zipCache.set(z, hit);
+export async function geocodeZip(zip, country) {
+  const p = normalizePostal(zip, country);
+  if (!p) return null;
+  const key = `${p.country}:${p.code}`;
+  if (zipCache.has(key)) return zipCache.get(key);
+  const hit = await nominatim({ postalcode: p.code }, p.country);
+  if (hit) zipCache.set(key, hit);
   return hit;
 }
 
@@ -76,29 +94,39 @@ export async function geocodeZip(zip) {
  * Geocode an address. Returns { lat, lng, status: 'OK' | 'APPROX' } or null.
  * Accepts structured fields; `street` may also be a whole free-text address.
  */
-export async function geocodeAddress({ street, city, state, zip } = {}) {
+export async function geocodeAddress({ street, city, state, zip, country } = {}) {
   street = clean(street); city = clean(city); state = clean(state); zip = clean(zip);
+  country = COUNTRIES.includes(country) ? country : 'US';
 
   if (street) {
-    const oneLine = [street, city, [state, zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
-    const census = await censusOneLine(oneLine);
-    if (census) return { ...census, status: 'OK' };
+    if (country === 'US') {
+      const oneLine = [street, city, [state, zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+      const census = await censusOneLine(oneLine);
+      if (census) return { ...census, status: 'OK' };
+    }
 
     const params = { street };
     if (city) params.city = city;
     if (state) params.state = state;
-    if (zip) params.postalcode = zip;
-    const osm = (city || state || zip) ? await nominatim(params) : await nominatim({ q: street });
+    if (zip) params.postalcode = normalizePostal(zip, country)?.code || zip;
+    const osm = (city || state || zip) ? await nominatim(params, country) : await nominatim({ q: street }, country);
     if (osm) return { ...osm, status: 'OK' };
+
+    // Structured search can be strict; try the whole address as one line.
+    if (city || state || zip) {
+      const q = [street, city, state, zip].filter(Boolean).join(', ');
+      const loose = await nominatim({ q }, country);
+      if (loose) return { ...loose, status: 'OK' };
+    }
   }
 
   if (zip) {
-    const z = await geocodeZip(zip);
+    const z = await geocodeZip(zip, country);
     if (z) return { ...z, status: 'APPROX' };
   }
 
-  if (city && state) {
-    const c = await nominatim({ city, state });
+  if (city) {
+    const c = await nominatim(state ? { city, state } : { city }, country);
     if (c) return { ...c, status: 'APPROX' };
   }
 

@@ -13,6 +13,9 @@ const NAV_HEIGHT = 64;
 const STATUS_LABELS = { GREAT: 'Great reference', ASK_FIRST: 'Ask first', DO_NOT_USE: 'Do not use' };
 const STATUS_TEXT = { GREAT: '#86efac', ASK_FIRST: '#fcd34d', DO_NOT_USE: '#d4d4d4' };
 const SOURCE_LABELS = { BOARD: 'From the board', MANUAL: 'Added manually', IMPORT: 'Imported' };
+const COUNTRY_NAMES = { US: 'United States', CA: 'Canada', MX: 'Mexico' };
+const STATE_HINTS = { US: 'TX', CA: 'ON', MX: 'Nuevo León' };
+const POSTAL_HINTS = { US: '77002', CA: 'M5H 1J8', MX: '64000' };
 const MACHINE_TYPES = ['Fiber laser', 'Tube laser', 'Press brake', 'Sander', 'Other laser', 'Other'];
 const STAGE_LABELS = {
   PENDING_FUNDING: 'Pending funding', MANUFACTURING: 'Manufacturing', TESTING: 'Testing', SHIPPING: 'Shipping',
@@ -49,7 +52,9 @@ function fmtDate(d) {
 }
 
 function cityLine(r) {
-  return [r.city, [r.state, r.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  const parts = [r.city, [r.state, r.zip].filter(Boolean).join(' ')];
+  if (r.country && r.country !== 'US') parts.push(COUNTRY_NAMES[r.country] || r.country);
+  return parts.filter(Boolean).join(', ');
 }
 
 // ── Shared styles ───────────────────────────────────────────────────────────
@@ -106,7 +111,7 @@ function Modal({ title, onClose, children, width = 680 }) {
 function emptyForm() {
   return {
     companyName: '', contactName: '', title: '', phone: '', email: '',
-    street: '', city: '', state: '', zip: '', referenceStatus: 'ASK_FIRST', notes: '',
+    street: '', city: '', state: '', zip: '', country: 'US', referenceStatus: 'ASK_FIRST', notes: '',
     machines: [{ model: '', quantity: 1, yearInstalled: '' }],
   };
 }
@@ -117,7 +122,7 @@ function formFromRef(r) {
   return {
     companyName: r.companyName || '', contactName: r.contactName || '', title: r.title || '',
     phone: r.phone || '', email: r.email || '', street: r.street || '', city: r.city || '',
-    state: r.state || '', zip: r.zip || '', referenceStatus: r.referenceStatus || 'ASK_FIRST', notes: r.notes || '',
+    state: r.state || '', zip: r.zip || '', country: r.country || 'US', referenceStatus: r.referenceStatus || 'ASK_FIRST', notes: r.notes || '',
     machines: manual.length ? manual : (r.source === 'BOARD' ? [] : [{ model: '', quantity: 1, yearInstalled: '' }]),
   };
 }
@@ -156,8 +161,13 @@ function ReferenceForm({ initial, boardMachines = [], saving, err, submitLabel, 
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr)', gap: '12px' }}>
         <Field label="Street address" style={{ gridColumn: '1 / -1' }}><input value={f.street} onChange={set('street')} style={inputSt} /></Field>
         <Field label="City"><input value={f.city} onChange={set('city')} style={inputSt} /></Field>
-        <Field label="State"><input value={f.state} onChange={set('state')} maxLength={2} placeholder="TX" style={inputSt} /></Field>
-        <Field label="ZIP"><input value={f.zip} onChange={set('zip')} maxLength={10} style={inputSt} /></Field>
+        <Field label={f.country === 'CA' ? 'Province' : 'State'}><input value={f.state} onChange={set('state')} maxLength={40} placeholder={STATE_HINTS[f.country]} style={inputSt} /></Field>
+        <Field label={f.country === 'US' ? 'ZIP' : 'Postal code'}><input value={f.zip} onChange={set('zip')} maxLength={10} placeholder={POSTAL_HINTS[f.country]} style={inputSt} /></Field>
+        <Field label="Country" style={{ gridColumn: '1 / -1' }}>
+          <select value={f.country} onChange={set('country')} style={inputSt}>
+            {Object.entries(COUNTRY_NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+        </Field>
       </div>
       <div style={{ fontSize: '12px', color: '#8a8a8a', marginTop: '-6px' }}>The pin is placed from the address when you save. You can also drag the pin by hand afterwards.</div>
 
@@ -249,7 +259,7 @@ function ImportModal({ onClose, onDone }) {
     <Modal title="Import customers from CSV" onClose={onClose} width={860}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
         <div style={{ fontSize: '13px', color: '#a3a3a3', lineHeight: 1.5 }}>
-          Columns: company, contact_name, title, phone, email, street, city, state, zip, machines, reference_status, notes.
+          Columns: company, contact_name, title, phone, email, street, city, state, zip, country (optional: US, Canada or Mexico; blank means US), machines, reference_status, notes.
           Customers that match one already on the map are merged (blank fields filled in, new machines added). Nothing is saved until you press Import.
         </div>
         <label style={{ ...btn, alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center' }}>
@@ -277,7 +287,7 @@ function ImportModal({ onClose, onDone }) {
                     <tr key={r.row} style={{ borderTop: '1px solid #1f1f1f', color: '#d4d4d4' }}>
                       <td style={{ padding: '8px 10px', color: '#8a8a8a' }}>{r.row}</td>
                       <td style={{ padding: '8px 10px' }}>{r.company || '--'}</td>
-                      <td style={{ padding: '8px 10px' }}>{[r.city, r.state].filter(Boolean).join(', ')}</td>
+                      <td style={{ padding: '8px 10px' }}>{[r.city, r.state, r.country && r.country !== 'US' ? COUNTRY_NAMES[r.country] : null].filter(Boolean).join(', ')}</td>
                       <td style={{ padding: '8px 10px' }}>{r.machines ?? ''}</td>
                       <td style={{ padding: '8px 10px' }}>
                         {ACTION_LABELS[r.action] || r.action}
@@ -424,6 +434,7 @@ export default function ReferencesPage() {
   const [typeFilter, setTypeFilter] = useState('');
   const [needsLocationOnly, setNeedsLocationOnly] = useState(false);
   const [zipInput, setZipInput] = useState('');
+  const [zipCountry, setZipCountry] = useState('US');
   const [near, setNear] = useState(null);
   const [zipErr, setZipErr] = useState('');
 
@@ -471,11 +482,11 @@ export default function ReferencesPage() {
     const z = zipInput.trim();
     if (!z) { setNear(null); return; }
     try {
-      const hit = await api(`/zip/${encodeURIComponent(z)}`);
+      const hit = await api(`/zip/${encodeURIComponent(z)}?country=${zipCountry}`);
       setNear({ zip: z, lat: hit.lat, lng: hit.lng });
       setFocus({ lat: hit.lat, lng: hit.lng, zoom: 6, key: Date.now() });
     } catch {
-      setZipErr('ZIP not found');
+      setZipErr('ZIP / postal code not found');
       setNear(null);
     }
   }
@@ -486,7 +497,7 @@ export default function ReferencesPage() {
       (statusFilter === 'ALL' || r.referenceStatus === statusFilter) &&
       (!typeFilter || (r.machineTypes || []).includes(typeFilter)) &&
       (!needsLocationOnly || r.needsLocation) &&
-      (!q || [r.companyName, r.contactName, r.city, r.state, r.zip, r.machineSummary, r.notes].filter(Boolean).join(' ').toLowerCase().includes(q))
+      (!q || [r.companyName, r.contactName, r.city, r.state, r.zip, COUNTRY_NAMES[r.country], r.machineSummary, r.notes].filter(Boolean).join(' ').toLowerCase().includes(q))
     );
     if (near) {
       list = list.map(r => ({ ...r, miles: r.latitude != null ? milesBetween(near, { lat: r.latitude, lng: r.longitude }) : null }))
@@ -584,9 +595,12 @@ export default function ReferencesPage() {
               <Field label="Search"><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Company, contact, city, machine..." style={inputSt} /></Field>
               <div style={{ display: 'flex', gap: '8px' }}>
                 <form onSubmit={findNear} style={{ flex: 1, minWidth: 0 }}>
-                  <Field label="Near ZIP">
+                  <Field label="Near ZIP / postal">
                     <div style={{ display: 'flex', gap: '6px' }}>
-                      <input value={zipInput} onChange={e => { setZipInput(e.target.value); if (!e.target.value) setNear(null); }} placeholder="77002" maxLength={5} style={inputSt} />
+                      <select aria-label="Country for ZIP search" value={zipCountry} onChange={e => setZipCountry(e.target.value)} style={{ ...inputSt, width: '62px', padding: '10px 4px', flexShrink: 0 }}>
+                        <option value="US">US</option><option value="CA">CA</option><option value="MX">MX</option>
+                      </select>
+                      <input value={zipInput} onChange={e => { setZipInput(e.target.value); if (!e.target.value) setNear(null); }} placeholder={POSTAL_HINTS[zipCountry]} maxLength={7} style={inputSt} />
                       <button type="submit" style={{ ...btn, padding: '0 12px' }}>Go</button>
                     </div>
                   </Field>

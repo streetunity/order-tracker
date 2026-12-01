@@ -26,15 +26,64 @@ export function machineType(model) {
   return 'Other';
 }
 
-// ── Free-text address parsing ("123 Main St, Phoenix, AZ 85015") ────────────
+// ── Countries ───────────────────────────────────────────────────────────────
+export const CA_PROVINCES = ['AB', 'BC', 'MB', 'NB', 'NL', 'NS', 'NT', 'NU', 'ON', 'PE', 'QC', 'SK', 'YT'];
+
+export function normalizeCountry(text, fallback = 'US') {
+  const t = String(text || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\./g, '');
+  if (!t) return fallback;
+  if (['ca', 'can', 'canada'].includes(t)) return 'CA';
+  if (['mx', 'mex', 'mexico', 'estados unidos mexicanos'].includes(t)) return 'MX';
+  if (['us', 'usa', 'united states', 'united states of america', 'america'].includes(t)) return 'US';
+  return fallback;
+}
+
+// Fill in the country from clues when it was not given.
+export function inferCountry({ country, state, zip } = {}) {
+  if (country && ['US', 'CA', 'MX'].includes(country)) return country;
+  if (state && CA_PROVINCES.includes(String(state).trim().toUpperCase())) return 'CA';
+  if (zip && /^[A-Za-z]\d[A-Za-z]\s*\d[A-Za-z]\d$/.test(String(zip).trim())) return 'CA';
+  return 'US';
+}
+
+// Short state/province codes upper-case; longer names (Mexican states) as typed.
+export function cleanState(v) {
+  const t = clean(v);
+  if (!t) return null;
+  return t.replace(/\.$/, '').length <= 3 ? t.replace(/\.$/, '').toUpperCase() : t;
+}
+
+// ── Free-text address parsing ───────────────────────────────────────────────
+// US: "123 Main St, Phoenix, AZ 85015"   CA: "45 King St W, Toronto, ON M5H 1J8, Canada"
+// MX: anything ending in "Mexico" keeps the whole line as the street.
 export function parseFreeAddress(text) {
   const t = clean(text);
   if (!t) return {};
-  const oneLine = t.replace(/\s*\n+\s*/g, ', ').replace(/,\s*(USA|US|United States)\.?$/i, '');
+  let oneLine = t.replace(/\s*\n+\s*/g, ', ');
+  let country = null;
+  const tail = oneLine.match(/,?\s*(USA|U\.S\.A\.|US|United States|Canada|Mexico|M[eé]xico)\.?\s*$/i);
+  if (tail) {
+    country = normalizeCountry(tail[1]);
+    oneLine = oneLine.slice(0, tail.index).trim();
+  }
+
+  const ca = oneLine.match(/^(.*?),\s*([^,]+?),\s*([A-Za-z]{2})\.?\s+([A-Za-z]\d[A-Za-z])\s*(\d[A-Za-z]\d)$/);
+  if (ca && (!country || country === 'CA')) {
+    return { street: clean(ca[1]), city: clean(ca[2]), state: ca[3].toUpperCase(), zip: `${ca[4]} ${ca[5]}`.toUpperCase(), country: 'CA' };
+  }
+
+  if (country === 'MX') {
+    const z = oneLine.match(/\b(\d{5})\b/);
+    return { street: oneLine, zip: z ? z[1] : null, country: 'MX' };
+  }
+
   const m = oneLine.match(/^(.*?),\s*([^,]+?),\s*([A-Za-z]{2})\.?\s*(\d{5})?(?:-\d{4})?$/);
-  if (m) return { street: clean(m[1]), city: clean(m[2]), state: m[3].toUpperCase(), zip: m[4] || null };
+  if (m) {
+    const state = m[3].toUpperCase();
+    return { street: clean(m[1]), city: clean(m[2]), state, zip: m[4] || null, country: country || inferCountry({ state }) };
+  }
   const z = oneLine.match(/\b(\d{5})(?:-\d{4})?\s*$/);
-  return { street: oneLine, zip: z ? z[1] : null };
+  return { street: oneLine, zip: z ? z[1] : null, country: country || 'US' };
 }
 
 // Contact + address for a board account, preferring the invoicing Customer's
@@ -49,9 +98,9 @@ async function accountDetails(prisma, accountId) {
 
   let addr = {};
   if (c && (c.shippingAddress || c.shippingCity) && !c.shippingSameAsBilling) {
-    addr = { street: c.shippingAddress, city: c.shippingCity, state: c.shippingState, zip: c.shippingZipCode };
+    addr = { street: c.shippingAddress, city: c.shippingCity, state: c.shippingState, zip: c.shippingZipCode, country: normalizeCountry(c.shippingCountry, null) };
   } else if (c && (c.billingAddress || c.billingCity)) {
-    addr = { street: c.billingAddress, city: c.billingCity, state: c.billingState, zip: c.billingZipCode };
+    addr = { street: c.billingAddress, city: c.billingCity, state: c.billingState, zip: c.billingZipCode, country: normalizeCountry(c.billingCountry, null) };
   } else {
     addr = parseFreeAddress(account.address);
   }
@@ -64,8 +113,9 @@ async function accountDetails(prisma, accountId) {
     email: clean(account.email) || clean(c?.email),
     street: clean(addr.street),
     city: clean(addr.city),
-    state: clean(addr.state)?.toUpperCase() || null,
+    state: cleanState(addr.state),
     zip: clean(addr.zip),
+    country: inferCountry({ country: addr.country, state: addr.state, zip: addr.zip }),
   };
 }
 

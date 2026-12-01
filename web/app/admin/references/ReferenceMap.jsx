@@ -13,8 +13,9 @@ export const STATUS_COLORS = {
   DO_NOT_USE: '#737373',
 };
 
-const US_CENTER = [39.5, -98.35];
-const US_ZOOM = 4;
+// Opens on North America (US, Canada, Mexico).
+const US_CENTER = [41, -100];
+const US_ZOOM = 3;
 
 function pinHtml(color, selected) {
   const size = selected ? 24 : 16;
