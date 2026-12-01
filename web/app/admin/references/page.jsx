@@ -336,7 +336,9 @@ function DetailPanel({ detail, isAdmin, userId, movingPin, onToggleMovePin, onEd
           <div>{cityLine(detail)}</div>
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', fontSize: '12px' }}>
-          {detail.needsLocation
+          {detail.needsLocation && detail.geocodeStatus === 'PENDING'
+            ? <span style={{ color: '#9a9a9a' }}>Looking up the address...</span>
+            : detail.needsLocation
             ? <span style={{ color: '#fcd34d' }}>No pin yet -- the address could not be found.</span>
             : detail.geocodeStatus === 'APPROX'
               ? <span style={{ color: '#fcd34d' }}>Pin is approximate (ZIP or city only).</span>
@@ -455,9 +457,23 @@ export default function ReferencesPage() {
 
   useEffect(() => { if (allowed) loadList(); }, [allowed, loadList]);
 
+  // Pins are placed in the background after an import or a board sync.
+  // While any are still waiting, refresh the list every 10 seconds.
+  const pendingCount = refs.filter(r => r.geocodeStatus === 'PENDING').length;
+  useEffect(() => {
+    if (!allowed || pendingCount === 0) return;
+    const t = setTimeout(loadList, 10000);
+    return () => clearTimeout(t);
+  }, [allowed, pendingCount, refs, loadList]);
+
   const loadDetail = useCallback(async id => {
     setDetailErr('');
-    try { setDetail(await api(`/${id}`)); }
+    try {
+      const d = await api(`/${id}`);
+      setDetail(d);
+      // The detail is always fresh; bring the list entry (and its pin) up to date.
+      setRefs(prev => prev.map(r => (r.id === d.id ? { ...r, ...d, calls: undefined, callsThisYear: r.callsThisYear } : r)));
+    }
     catch (e) { setDetailErr(e.message); }
   }, []);
 
@@ -573,7 +589,7 @@ export default function ReferencesPage() {
           <div>
             <h1 style={{ margin: 0, fontSize: '24px', fontWeight: 700, letterSpacing: '-0.5px' }}>Customer References</h1>
             <p style={{ margin: '6px 0 0', color: '#9a9a9a', fontSize: '13px' }}>
-              {loading ? 'Loading...' : `${counts.total} customers -- ${counts.board} from the board, ${counts.total - counts.board} added manually or imported${counts.needsLocation ? ` -- ${counts.needsLocation} need a location` : ''}`}
+              {loading ? 'Loading...' : `${counts.total} customers -- ${counts.board} from the board, ${counts.total - counts.board} added manually or imported${counts.needsLocation ? ` -- ${counts.needsLocation} need a location` : ''}${pendingCount ? ` (placing ${pendingCount} pin${pendingCount === 1 ? '' : 's'}...)` : ''}`}
             </p>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
