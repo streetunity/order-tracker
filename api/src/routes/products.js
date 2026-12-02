@@ -1,7 +1,7 @@
 import express from 'express';
 import multer from 'multer';
 import crypto from 'crypto';
-import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, DeleteObjectCommand, CopyObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 import { requireInvoicingPermission } from '../middleware/invoicingAuth.js';
 
 const s3Client = new S3Client({
@@ -502,6 +502,118 @@ export function createProductsRouter(prisma) {
       });
     } catch (error) {
       console.error('POST /products/:id/attachments error:', error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  // POST /products/:id/attachments/copy - Copy attachments from another product
+  // or bundle into this product, inside S3 (no public download needed).
+  // Body: { sourceProductId | sourceBundleId, attachmentIds?, preserveSettings = true, skipDuplicates = true }
+  // Each copy is a new S3 object, so deleting the original later does not affect it.
+  router.post('/:id/attachments/copy', requireInvoicingPermission('MANAGE_PRODUCT_ATTACHMENTS'), async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { sourceProductId, sourceBundleId, attachmentIds } = req.body || {};
+      const preserveSettings = req.body?.preserveSettings !== false;
+      const skipDuplicates = req.body?.skipDuplicates !== false;
+
+      if (!!sourceProductId === !!sourceBundleId) {
+        return res.status(400).json({ error: 'Provide exactly one of sourceProductId or sourceBundleId' });
+      }
+      if (sourceProductId && sourceProductId === id) {
+        return res.status(400).json({ error: 'Source and destination are the same product' });
+      }
+
+      const dest = await prisma.product.findUnique({ where: { id }, include: { attachments: true } });
+      if (!dest) return res.status(404).json({ error: 'Destination product not found' });
+
+      let sourceAttachments;
+      if (sourceProductId) {
+        const src = await prisma.product.findUnique({ where: { id: sourceProductId }, include: { attachments: { orderBy: { sortOrder: 'asc' } } } });
+        if (!src) return res.status(404).json({ error: 'Source product not found' });
+        sourceAttachments = src.attachments;
+      } else {
+        const src = await prisma.bundle.findUnique({ where: { id: sourceBundleId }, include: { attachments: { orderBy: { sortOrder: 'asc' } } } });
+        if (!src) return res.status(404).json({ error: 'Source bundle not found' });
+        sourceAttachments = src.attachments;
+      }
+
+      if (Array.isArray(attachmentIds) && attachmentIds.length > 0) {
+        const wanted = new Set(attachmentIds);
+        const unknown = attachmentIds.filter(a => !sourceAttachments.some(s => s.id === a));
+        if (unknown.length) return res.status(400).json({ error: `Attachment(s) not on the source: ${unknown.join(', ')}` });
+        sourceAttachments = sourceAttachments.filter(a => wanted.has(a.id));
+      }
+
+      const existing = [...dest.attachments];
+      let hasPrimary = existing.some(a => a.isPrimary);
+      const maxSort = existing.reduce((m, a) => Math.max(m, a.sortOrder || 0), 0);
+      let nextSort = maxSort + 1;
+
+      const copied = [], skipped = [], failed = [];
+
+      for (const att of sourceAttachments) {
+        if (skipDuplicates && existing.some(e => e.filename === att.filename && e.fileSize === att.fileSize)) {
+          skipped.push({ sourceAttachmentId: att.id, filename: att.filename, reason: 'Already on this product (same name and size)' });
+          continue;
+        }
+        const extension = (att.s3Key.split('.').pop() || 'bin').toLowerCase();
+        const newKey = `products/${id}/${Date.now()}-${crypto.randomBytes(16).toString('hex')}.${extension}`;
+        try {
+          try {
+            await s3Client.send(new CopyObjectCommand({
+              Bucket: BUCKET_NAME,
+              Key: newKey,
+              CopySource: encodeURI(`${BUCKET_NAME}/${att.s3Key}`),
+              ContentType: att.mimeType,
+              MetadataDirective: 'REPLACE',
+              Metadata: { 'original-name': att.filename, 'product-id': id, 'copied-from': att.s3Key, 'uploaded-by': req.user?.name || 'unknown' },
+            }));
+          } catch (copyErr) {
+            // Fall back to read + write if the server role may not CopyObject.
+            const obj = await s3Client.send(new GetObjectCommand({ Bucket: BUCKET_NAME, Key: att.s3Key }));
+            const body = Buffer.from(await obj.Body.transformToByteArray());
+            await s3Client.send(new PutObjectCommand({
+              Bucket: BUCKET_NAME, Key: newKey, Body: body, ContentType: att.mimeType,
+              Metadata: { 'original-name': att.filename, 'product-id': id, 'copied-from': att.s3Key, 'uploaded-by': req.user?.name || 'unknown' },
+            }));
+          }
+
+          const makePrimary = preserveSettings && att.isPrimary === true && !hasPrimary;
+          const row = await prisma.productAttachment.create({
+            data: {
+              productId: id,
+              filename: att.filename,
+              s3Key: newKey,
+              fileSize: att.fileSize,
+              mimeType: att.mimeType,
+              includeInEstimate: preserveSettings ? att.includeInEstimate !== false : true,
+              includeInInvoice: preserveSettings ? att.includeInInvoice === true : false,
+              isPrimary: makePrimary,
+              sortOrder: nextSort++,
+            },
+          });
+          if (makePrimary) hasPrimary = true;
+          existing.push(row);
+          copied.push({
+            ...row,
+            sourceAttachmentId: att.id,
+            s3Url: `https://${BUCKET_NAME}.s3.${process.env.AWS_REGION || 'us-east-1'}.amazonaws.com/${newKey}`,
+          });
+        } catch (err) {
+          console.error('Attachment copy failed:', att.s3Key, err);
+          failed.push({ sourceAttachmentId: att.id, filename: att.filename, error: err.message });
+        }
+      }
+
+      res.status(failed.length && !copied.length ? 500 : 201).json({
+        productId: id,
+        source: sourceProductId ? { type: 'product', id: sourceProductId } : { type: 'bundle', id: sourceBundleId },
+        copiedCount: copied.length, skippedCount: skipped.length, failedCount: failed.length,
+        copied, skipped, failed,
+      });
+    } catch (error) {
+      console.error('POST /products/:id/attachments/copy error:', error);
       res.status(500).json({ error: error.message });
     }
   });

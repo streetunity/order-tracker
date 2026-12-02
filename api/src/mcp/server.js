@@ -12,6 +12,7 @@ import { ToolRegistry, handleMessage } from './protocol.js';
 import { verifyMcpAccessToken } from './oauth.js';
 import { isUserAllowed, wwwAuthenticate } from './config.js';
 import { registerTools } from './tools.js';
+import { registerAttachmentTools } from './toolsAttachments.js';
 
 const prisma = new PrismaClient();
 
@@ -19,6 +20,7 @@ const INSTRUCTIONS = `SMT Order Tracker for Stealth Machine Tools (fiber lasers,
 Two customer models: order-tracker "accounts" own production orders; invoicing "customers" own estimates and invoices.
 Orders contain items; each item moves through stages PENDING_FUNDING > MANUFACTURING > TESTING > SHIPPING > AT_SEA > SMT > QC > DELIVERED > ONSITE > COMPLETED > FOLLOW_UP.
 Use search or search_orders to find ids before calling get_/write tools. Call list_reference_data for valid sales reps, manufacturers and user ids.
+Attachment links (s3Url) are private and cannot be downloaded; to reuse a stored file on another product use copy_product_attachments.
 Write tools act as the connected user and trigger the same emails, commission and invoice-schedule logic as the web app. Confirm with the user before deleting or voiding anything, changing stages, recording payments, changing prices, or replacing notes.`;
 
 async function bearerAuth(req, res, next) {
@@ -61,11 +63,12 @@ export function createMcpRouter() {
   }));
   router.use(express.json({ limit: '2mb' }));
 
-  const serverInfo = { name: 'smt-order-tracker', title: 'SMT Order Tracker', version: '1.3.0' };
+  const serverInfo = { name: 'smt-order-tracker', title: 'SMT Order Tracker', version: '1.4.0' };
 
   router.post('/', bearerAuth, async (req, res) => {
     const registry = new ToolRegistry();
     registerTools(registry, req.mcpAuth);
+    registerAttachmentTools(registry, req.mcpAuth);
 
     const body = req.body;
     const batch = Array.isArray(body);
