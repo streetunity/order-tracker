@@ -19,7 +19,7 @@ const INSTRUCTIONS = `SMT Order Tracker for Stealth Machine Tools (fiber lasers,
 Two customer models: order-tracker "accounts" own production orders; invoicing "customers" own estimates and invoices.
 Orders contain items; each item moves through stages PENDING_FUNDING > MANUFACTURING > TESTING > SHIPPING > AT_SEA > SMT > QC > DELIVERED > ONSITE > COMPLETED > FOLLOW_UP.
 Use search or search_orders to find ids before calling get_/write tools. Call list_reference_data for valid sales reps, manufacturers and user ids.
-Write tools act as the connected user and trigger the same emails, commission and invoice-schedule logic as the web app. Confirm with the user before changing stages, recording payments, or replacing notes.`;
+Write tools act as the connected user and trigger the same emails, commission and invoice-schedule logic as the web app. Confirm with the user before deleting or voiding anything, changing stages, recording payments, changing prices, or replacing notes.`;
 
 async function bearerAuth(req, res, next) {
   const header = req.headers.authorization || '';

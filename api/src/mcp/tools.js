@@ -5,8 +5,10 @@
 // side effects match the web app. Results are trimmed to what is useful in a
 // chat and stripped of tokens/secrets.
 //
-// Deliberately NOT exposed: deletes, invoice voids, refunds, commission
-// approvals/payouts/rep switches, user and settings admin. Do those in the app.
+// Full create/edit/delete for products, order items, estimates and invoices
+// (estimate/invoice deletes are the app's soft delete). Deliberately NOT
+// exposed: refunds, whole-order deletes, commission approvals/payouts/rep
+// switches, user and settings admin. Do those in the app.
 
 import { s as z } from './schema.js';
 import { api, seg, BackendError } from './backend.js';
@@ -661,6 +663,162 @@ export function registerTools(server, ctx) {
     const body = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
     if (Object.keys(body).length === 0) throw new Error('No fields to update');
     return prune(await call('PATCH', `/products/${seg(productId)}`, { body }));
+  });
+
+  const pick = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+  const needFields = (o) => { if (Object.keys(o).length === 0) throw new Error('No fields to update'); return o; };
+
+  tool('delete_product', {
+    title: 'Delete product',
+    description: 'Permanently remove a product from the catalog. Prefer update_product isActive=false if it may be needed again. Confirm with the user first.',
+    input: { productId: z.string() },
+    write: true,
+    destructive: true,
+  }, async ({ productId }) => prune(await call('DELETE', `/products/${seg(productId)}`)) || { ok: true, productId });
+
+  tool('update_order', {
+    title: 'Update order',
+    description: 'Change order header fields: PO number, sales rep, dates, tracking, order-level discount, customer docs link. Only send what changes. Changing salesRep or discount updates the commission like the app does.',
+    input: {
+      orderId: z.string(),
+      poNumber: z.string().optional(),
+      salesRep: z.string().optional().describe('Name from list_reference_data.salesReps'),
+      orderDate: z.string().optional(), etaDate: z.string().optional(), onsiteInstallationDate: z.string().optional(),
+      trackingNumber: z.string().optional(), shippingCarrier: z.string().optional(),
+      discount: z.number().min(0).optional().describe('Order-level discount in USD'),
+      customerDocsLink: z.string().optional(),
+    },
+    write: true,
+    idempotent: true,
+  }, async ({ orderId, salesRep, customerDocsLink, ...rest }) => {
+    const body = pick({ ...rest, sku: salesRep });
+    if (customerDocsLink === undefined) needFields(body);
+    // The route returns early after a docs-link change, so send it on its own.
+    if (customerDocsLink !== undefined) await call('PATCH', `/orders/${seg(orderId)}`, { body: { customerDocsLink } });
+    if (Object.keys(body).length) await call('PATCH', `/orders/${seg(orderId)}`, { body });
+    return slimOrder(await call('GET', `/orders/${seg(orderId)}`), true);
+  });
+
+  tool('delete_order_item', {
+    title: 'Delete order item',
+    description: 'Remove an item (machine) from an order. Confirm with the user first.',
+    input: { orderId: z.string(), itemId: z.string() },
+    write: true,
+    destructive: true,
+  }, async ({ orderId, itemId }) => prune(await call('DELETE', `/orders/${seg(orderId)}/items/${seg(itemId)}`)) || { ok: true, itemId });
+
+  tool('update_estimate', {
+    title: 'Update estimate',
+    description: 'Change estimate header fields and recalculate totals: tax rate, discount, shipping, expiry, status, notes, terms. Only send what changes.',
+    input: {
+      estimateId: z.string(),
+      expiryDate: z.string().optional(),
+      taxRate: z.number().min(0).optional().describe('Percent, e.g. 8.25'),
+      discountType: z.enum(['PERCENTAGE', 'FIXED']).optional(), discountValue: z.number().min(0).optional(),
+      shippingAmount: z.number().min(0).optional(),
+      status: z.string().optional().describe('e.g. DRAFT, SENT, ACCEPTED, DECLINED'),
+      notes: z.string().optional(), internalNotes: z.string().optional(), termsConditions: z.string().optional(),
+    },
+    write: true,
+    idempotent: true,
+  }, async ({ estimateId, ...f }) => prune({ ...(await call('PUT', `/estimates/${seg(estimateId)}`, { body: needFields(pick(f)) })), appUrl: invUrl('estimates', estimateId) }));
+
+  tool('update_estimate_item', {
+    title: 'Update estimate line',
+    description: 'Change a line on an estimate (quantity, unit price, name, description, taxable, line discount). Totals are recalculated. itemId comes from get_estimate.',
+    input: {
+      estimateId: z.string(), itemId: z.string(),
+      quantity: z.number().min(0).optional(), unitPrice: z.number().optional(),
+      name: z.string().optional(), description: z.string().optional(), taxable: z.boolean().optional(),
+      discountType: z.enum(['PERCENTAGE', 'FIXED']).optional(), discountValue: z.number().min(0).optional(),
+    },
+    write: true,
+    idempotent: true,
+  }, async ({ estimateId, itemId, ...f }) => prune(await call('PATCH', `/estimates/${seg(estimateId)}/items/${seg(itemId)}`, { body: needFields(pick(f)) })));
+
+  tool('delete_estimate_item', {
+    title: 'Delete estimate line',
+    description: 'Remove a line from an estimate. Totals are recalculated.',
+    input: { estimateId: z.string(), itemId: z.string() },
+    write: true,
+    destructive: true,
+  }, async ({ estimateId, itemId }) => prune(await call('DELETE', `/estimates/${seg(estimateId)}/items/${seg(itemId)}`)) || { ok: true, itemId });
+
+  tool('delete_estimate', {
+    title: 'Delete estimate',
+    description: 'Delete an estimate (soft delete, same as the app). Confirm with the user first.',
+    input: { estimateId: z.string() },
+    write: true,
+    destructive: true,
+  }, async ({ estimateId }) => {
+    await call('DELETE', `/estimates/${seg(estimateId)}`);
+    return { ok: true, estimateId, deleted: true };
+  });
+
+  tool('update_invoice', {
+    title: 'Update invoice',
+    description: 'Change invoice header fields and recalculate totals and balance: due date, payment terms, tax rate, discount, shipping, status, notes, terms. Only send what changes.',
+    input: {
+      invoiceId: z.string(),
+      dueDate: z.string().optional(), paymentTerms: z.string().optional(),
+      taxRate: z.number().min(0).optional().describe('Percent, e.g. 8.25'),
+      discountType: z.enum(['PERCENTAGE', 'FIXED']).optional(), discountValue: z.number().min(0).optional(),
+      shippingAmount: z.number().min(0).optional(),
+      status: z.string().optional(),
+      notes: z.string().optional(), internalNotes: z.string().optional(), termsConditions: z.string().optional(),
+    },
+    write: true,
+    idempotent: true,
+  }, async ({ invoiceId, ...f }) => prune({ ...(await call('PUT', `/invoices/${seg(invoiceId)}`, { body: needFields(pick(f)) })), appUrl: invUrl('invoices', invoiceId) }));
+
+  tool('add_invoice_item', {
+    title: 'Add invoice line',
+    description: 'Add a line to an invoice: either a catalog productId, or a custom line (customName + customPrice). Totals are recalculated.',
+    input: {
+      invoiceId: z.string(), productId: z.string().optional(), quantity: z.number().min(0).optional(),
+      customName: z.string().optional(), customDescription: z.string().optional(),
+      customPrice: z.number().optional(), customCost: z.number().optional(), taxable: z.boolean().optional(),
+    },
+    write: true,
+  }, async ({ invoiceId, ...f }) => prune(await call('POST', `/invoices/${seg(invoiceId)}/items`, { body: pick(f) })));
+
+  tool('update_invoice_item', {
+    title: 'Update invoice line',
+    description: 'Change a line on an invoice (quantity, unit price, name, description, taxable). Totals are recalculated. itemId comes from get_invoice.',
+    input: {
+      invoiceId: z.string(), itemId: z.string(),
+      quantity: z.number().min(0).optional(), unitPrice: z.number().optional(),
+      name: z.string().optional(), description: z.string().optional(), taxable: z.boolean().optional(),
+    },
+    write: true,
+    idempotent: true,
+  }, async ({ invoiceId, itemId, ...f }) => prune(await call('PATCH', `/invoices/${seg(invoiceId)}/items/${seg(itemId)}`, { body: needFields(pick(f)) })));
+
+  tool('delete_invoice_item', {
+    title: 'Delete invoice line',
+    description: 'Remove a line from an invoice. Totals are recalculated.',
+    input: { invoiceId: z.string(), itemId: z.string() },
+    write: true,
+    destructive: true,
+  }, async ({ invoiceId, itemId }) => prune(await call('DELETE', `/invoices/${seg(invoiceId)}/items/${seg(itemId)}`)) || { ok: true, itemId });
+
+  tool('void_invoice', {
+    title: 'Void invoice',
+    description: 'Mark an invoice VOID. Refused if it has payments (refund those in the app first). Confirm with the user first.',
+    input: { invoiceId: z.string() },
+    write: true,
+    destructive: true,
+  }, async ({ invoiceId }) => prune(await call('POST', `/invoices/${seg(invoiceId)}/void`, { body: {} })));
+
+  tool('delete_invoice', {
+    title: 'Delete invoice',
+    description: 'Delete an invoice (soft delete, same as the app). Confirm with the user first.',
+    input: { invoiceId: z.string() },
+    write: true,
+    destructive: true,
+  }, async ({ invoiceId }) => {
+    await call('DELETE', `/invoices/${seg(invoiceId)}`);
+    return { ok: true, invoiceId, deleted: true };
   });
 
   tool('add_comment', {
