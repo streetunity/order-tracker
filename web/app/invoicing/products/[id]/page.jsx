@@ -20,6 +20,8 @@ export default function ProductDetailPage() {
   const router = useRouter();
   const params = useParams();
   const { user, loading: authLoading, getAuthHeaders } = useAuth();
+  // Cost and margin are for ADMIN, ACCOUNTANT and SUPER_ADMIN only (the API also strips them).
+  const canSeeCost = ['SUPER_ADMIN', 'ACCOUNTANT', 'ADMIN'].includes(user?.role);
   const fileInputRef = useRef(null);
 
   const [product,    setProduct]    = useState(null);
@@ -302,24 +304,24 @@ export default function ProductDetailPage() {
               {isEditing ? (
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                   <div><label style={lbl}>Price ($)</label><input type="number" value={formData.price} onChange={e => setFormData({...formData, price: e.target.value})} style={inp} min="0" step="0.01" /></div>
-                  <div><label style={lbl}>Cost ($)</label><input type="number" value={formData.cost} onChange={e => setFormData({...formData, cost: e.target.value})} style={inp} min="0" step="0.01" /></div>
-                  <div style={{ gridColumn: "1 / -1" }}>
+                  {canSeeCost && <div><label style={lbl}>Cost ($)</label><input type="number" value={formData.cost} onChange={e => setFormData({...formData, cost: e.target.value})} style={inp} min="0" step="0.01" /></div>}
+                  {canSeeCost && <div style={{ gridColumn: "1 / -1" }}>
                     <label style={lbl}>Calculated Margin</label>
                     <div style={{ padding: "10px 14px", background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.05)", borderRadius: 8, color: marginPercent !== null ? (parseFloat(marginPercent) > 30 ? "#22c55e" : parseFloat(marginPercent) > 15 ? "#eab308" : "#ef4444") : "rgba(255,255,255,0.4)" }}>
                       {marginPercent !== null ? `$${margin?.toFixed(2)} (${marginPercent}%)` : "Enter price & cost"}
                     </div>
-                  </div>
+                  </div>}
                 </div>
               ) : (
                 <>
                   <div style={row}><span style={{ color: "rgba(255,255,255,0.5)" }}>Price</span><span style={{ color: "#dc2626", fontWeight: 700, fontSize: 18 }}>${product.price?.toLocaleString() || "0"}</span></div>
-                  <div style={row}><span style={{ color: "rgba(255,255,255,0.5)" }}>Cost</span><span style={{ color: "rgba(255,255,255,0.9)" }}>{product.cost ? `$${product.cost.toLocaleString()}` : "—"}</span></div>
+                  {canSeeCost && <><div style={row}><span style={{ color: "rgba(255,255,255,0.5)" }}>Cost</span><span style={{ color: "rgba(255,255,255,0.9)" }}>{product.cost ? `$${product.cost.toLocaleString()}` : "—"}</span></div>
                   <div style={{ ...row, borderBottom: "none" }}>
                     <span style={{ color: "rgba(255,255,255,0.5)" }}>Margin</span>
                     <span style={{ color: product.marginPercent ? (parseFloat(product.marginPercent) > 30 ? "#22c55e" : parseFloat(product.marginPercent) > 15 ? "#eab308" : "#ef4444") : "rgba(255,255,255,0.4)" }}>
                       {product.marginPercent ? `$${product.margin?.toFixed(2)} (${product.marginPercent}%)` : "—"}
                     </span>
-                  </div>
+                  </div></>}
                 </>
               )}
             </div>
