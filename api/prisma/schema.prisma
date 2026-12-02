@@ -1995,3 +1995,33 @@ model ReferenceCall {
 
   @@index([referenceId])
 }
+
+// MCP connector (ChatGPT / Claude) OAuth clients, created by dynamic client
+// registration. userId-style links are plain strings (no enforced FKs).
+model McpOAuthClient {
+  id                      String    @id
+  clientName              String?
+  redirectUris            String
+  tokenEndpointAuthMethod String    @default("none")
+  clientSecretHash        String?
+  createdAt               DateTime  @default(now())
+  lastUsedAt              DateTime?
+  revokedAt               DateTime?
+}
+
+// MCP connector refresh tokens. Only the SHA-256 hash is stored; tokens are
+// rotated on every use (the old row gets revokedAt).
+model McpRefreshToken {
+  id         String    @id @default(cuid())
+  tokenHash  String    @unique
+  userId     String
+  clientId   String
+  scope      String
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+  @@index([clientId])
+}
