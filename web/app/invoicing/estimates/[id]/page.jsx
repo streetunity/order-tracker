@@ -9,6 +9,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useUnsavedChanges } from "@/contexts/UnsavedChangesContext";
 import InvoicingNav from "@/components/InvoicingNav";
 import "../../modal.css";
+import { searchProducts, searchBundles, useCloseOnOutside } from "@/lib/productSearch";
 
 const STATUS_COLORS = {
   DRAFT:     { bg: 'rgba(156,163,175,0.1)', border: 'rgba(156,163,175,0.3)', text: '#9ca3af' },
@@ -65,6 +66,8 @@ export default function EstimateDetailPage({ params }) {
   const [bundles,            setBundles]            = useState([]);
   const [productSearch,      setProductSearch]      = useState("");
   const [showProductDropdown,setShowProductDropdown]= useState(false);
+  const productPickerRef = useRef(null);
+  useCloseOnOutside(productPickerRef, showProductDropdown, () => setShowProductDropdown(false));
   const [expandedItems,      setExpandedItems]      = useState({});
 
   const [dragIndex,        setDragIndex]        = useState(null);
@@ -343,8 +346,8 @@ export default function EstimateDetailPage({ params }) {
   const fmtDT   = (d) => d ? new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }) : '—';
 
   const isExpired = estimate?.expiryDate && new Date(estimate.expiryDate) < new Date();
-  const filteredProducts = products.filter(p => !productSearch || p.name?.toLowerCase().includes(productSearch.toLowerCase()) || p.sku?.toLowerCase().includes(productSearch.toLowerCase()));
-  const filteredBundles  = bundles.filter(b => !productSearch || b.name?.toLowerCase().includes(productSearch.toLowerCase()));
+  const filteredProducts = searchProducts(products, productSearch);
+  const filteredBundles  = searchBundles(bundles, productSearch);
   const inp = { padding: "8px 12px", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "6px", color: "rgba(255,255,255,0.9)", fontSize: "14px" };
   const panelStyle = { background: "linear-gradient(180deg,#1d1d1d,#151515 48%,#111)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 10, padding: 16, boxShadow: "0 16px 36px rgba(0,0,0,0.36), inset 0 1px 0 rgba(255,255,255,0.07)" };
   const getItemImageUrl = (item) => {
@@ -647,10 +650,11 @@ export default function EstimateDetailPage({ params }) {
               )}
             </div>
             {editMode && (
-              <div style={{ position: "relative", padding: "12px 18px 0" }}>
+              <div ref={productPickerRef} style={{ position: "relative", padding: "12px 18px 0" }}>
                 <input type="text" placeholder="Search products or bundles to add..." value={productSearch} onChange={(e) => { setProductSearch(e.target.value); setShowProductDropdown(true); }} onFocus={() => setShowProductDropdown(true)} style={{ ...inp, width: "100%" }} />
-                {showProductDropdown && (filteredProducts.length > 0 || filteredBundles.length > 0) && (
+                {showProductDropdown && (filteredProducts.length > 0 || filteredBundles.length > 0 || productSearch.trim()) && (
                   <div style={{ position: "absolute", top: "100%", left: 0, right: 0, background: "#1a1a1a", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, marginTop: 4, maxHeight: 300, overflow: "auto", zIndex: 100 }}>
+                    {filteredProducts.length === 0 && filteredBundles.length === 0 && <div style={{ padding: "12px 14px", fontSize: 13, color: "rgba(255,255,255,0.4)" }}>No products or bundles match "{productSearch.trim()}"</div>}
                     {filteredBundles.length > 0 && (<>
                       <div style={{ padding: "8px 14px", fontSize: 11, color: "rgba(255,255,255,0.4)", textTransform: "uppercase" }}>Bundles</div>
                       {filteredBundles.map(b => (<div key={`b-${b.id}`} onClick={() => addBundle(b)} style={{ padding: "10px 14px", cursor: "pointer", display: "flex", justifyContent: "space-between" }} onMouseEnter={e => e.currentTarget.style.background = "rgba(255,255,255,0.05)"} onMouseLeave={e => e.currentTarget.style.background = "transparent"}><div><div style={{ fontWeight: 500, color: "rgba(255,255,255,0.9)" }}>{b.name}</div><div style={{ fontSize: 12, color: "rgba(255,255,255,0.5)" }}>{b.itemCount || b.items?.length || 0} items</div></div><div style={{ color: "#dc2626", fontWeight: 600 }}>{fmt(b.price)}</div></div>))}
