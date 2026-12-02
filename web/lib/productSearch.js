@@ -1,7 +1,6 @@
 // Search for the "Search products or bundles to add" boxes on estimates and invoices.
 // Words can be in any order, punctuation and spacing are ignored ("ss3015" finds "SS-3015"),
 // small typos in words are forgiven (not in numbers), and it looks at name, SKU, model number, category and description.
-// Bundles also match on the names and SKUs of the products inside them.
 import { useEffect } from "react";
 
 const norm    = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -24,10 +23,9 @@ function withinOneEdit(a, b) {
 }
 
 const productFields = (p) => [p.name, p.sku, p.modelNumber, p.category, p.description];
-const bundleFields  = (b) => [
-  b.name, b.description,
-  ...(b.items || []).flatMap(i => [i.product?.name, i.product?.sku, i.product?.modelNumber]),
-];
+// Bundles match on their own name, SKU and description only, not on the
+// products inside them (otherwise "dust collector" lists every bundle with one).
+const bundleFields  = (b) => [b.name, b.sku, b.description];
 
 function score(item, fieldsOf, q, tokens, nameOf, skuOf) {
   const fields = fieldsOf(item);
