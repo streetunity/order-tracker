@@ -19,7 +19,9 @@ if (!JWT_SECRET) {
 const SECRET = JWT_SECRET || 'dev-secret-key-change-in-production';
 
 // Generate JWT token
-export function generateToken(user) {
+// options.expiresIn lets internal callers (e.g. the MCP connector's loopback
+// calls) mint short-lived tokens. Default stays 7d for normal logins.
+export function generateToken(user, options = {}) {
   return jwt.sign(
     { 
       id: user.id, 
@@ -28,7 +30,7 @@ export function generateToken(user) {
       name: user.name 
     },
     SECRET,
-    { expiresIn: '7d' }
+    { expiresIn: options.expiresIn || '7d' }
   );
 }
 

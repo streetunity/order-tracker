@@ -63,6 +63,8 @@ import { createExternalRouter } from './routes/external.js';
 import { createSurveyPublicRouter } from './routes/surveyPublic.js';
 import { createSurveysRouter } from './routes/surveys.js';
 import { createReferencesRouter } from './routes/references.js';
+import { createMcpOAuthRouter } from './mcp/oauth.js';
+import { createMcpRouter } from './mcp/server.js';
 
 const prisma = new PrismaClient();
 const app = express();
@@ -90,6 +92,14 @@ if (process.env.SERVER_IP && process.env.SERVER_IP !== 'undefined') {
 }
 const uniqueOrigins = [...new Set(allowedOrigins)];
 console.log('CORS Allowed Origins:', uniqueOrigins);
+
+// MCP connector (ChatGPT / Claude) + its OAuth server. Mounted before the
+// app-wide CORS allowlist because these are called server-to-server or from
+// the AI clients' origins; they carry their own open CORS (bearer tokens only,
+// no cookies). Public URLs: /api/mcp, /api/oauth/*, /.well-known/oauth-*.
+app.use(createMcpOAuthRouter());
+app.use('/mcp', createMcpRouter());
+console.log('✅ MCP connector + OAuth loaded');
 
 app.use(cors({
   origin: (origin, cb) => (!origin || uniqueOrigins.includes(origin)) ? cb(null, true) : cb(new Error('Not allowed by CORS')),
