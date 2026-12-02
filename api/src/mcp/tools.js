@@ -346,6 +346,12 @@ export function registerTools(server, ctx) {
     return { total: rows.length, products: rows.slice(0, limit).map((p) => prune(p)) };
   });
 
+  tool('get_product', {
+    title: 'Get product',
+    description: 'One catalog product with its full stored record (complete description, price, cost, margin, attachments). Use after create_product/update_product to verify.',
+    input: { productId: z.string() },
+  }, async ({ productId }) => prune(await call('GET', `/products/${seg(productId)}`)));
+
   tool('get_my_commissions', {
     title: 'My commissions',
     description: "The connected user's own commission payouts and year totals (calculated, pending, approved, paid, projected).",

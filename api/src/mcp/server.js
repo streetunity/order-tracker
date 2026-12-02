@@ -61,7 +61,7 @@ export function createMcpRouter() {
   }));
   router.use(express.json({ limit: '2mb' }));
 
-  const serverInfo = { name: 'smt-order-tracker', title: 'SMT Order Tracker', version: '1.0.0' };
+  const serverInfo = { name: 'smt-order-tracker', title: 'SMT Order Tracker', version: '1.2.0' };
 
   router.post('/', bearerAuth, async (req, res) => {
     const registry = new ToolRegistry();
