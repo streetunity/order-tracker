@@ -26,18 +26,33 @@ export async function api(user, method, path, { query, body } = {}) {
     if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v));
   }
 
+  return send(user, url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+// Multipart upload to a route that uses multer upload.single('file').
+// file = { buffer, name, type }; fields are sent as text form fields.
+export async function apiUpload(user, path, { fields = {}, file }) {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) {
+    if (v !== undefined && v !== null) form.append(k, String(v));
+  }
+  form.append('file', new Blob([file.buffer], { type: file.type }), file.name);
+  return send(user, new URL(`${BACKEND}${path}`), { method: 'POST', body: form }, 120000);
+}
+
+async function send(user, url, { method, headers = {}, body }, timeoutMs = 30000) {
   const token = generateToken(user, { expiresIn: '5m' });
   let r;
   try {
     r = await fetch(url, {
       method,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-        'X-MCP-Client': 'connector',
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(30000),
+      headers: { ...headers, Authorization: `Bearer ${token}`, 'X-MCP-Client': 'connector' },
+      body,
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (e) {
     throw new BackendError(502, `Order Tracker API unreachable: ${e.message}`);
