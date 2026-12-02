@@ -629,6 +629,40 @@ export function registerTools(server, ctx) {
     write: true,
   }, async (args) => prune(await call('POST', '/leads', { body: args })));
 
+  tool('create_product', {
+    title: 'Create product',
+    description: 'Add a product to the catalog used on estimates and invoices. SKU must be unique; run search_products first to avoid duplicates. Requires ADMIN or SUPER_ADMIN.',
+    input: {
+      sku: z.string().min(1).describe('Unique SKU'),
+      name: z.string().min(1),
+      description: z.string().optional().describe('Sales description shown on estimates/invoices'),
+      modelNumber: z.string().optional(),
+      price: z.number().min(0).optional().describe('Sell price in USD (default 0)'),
+      cost: z.number().min(0).optional().describe('Cost in USD, used for margin'),
+      category: z.string().optional(),
+      taxable: z.boolean().optional().describe('Default true'),
+    },
+    write: true,
+  }, async (args) => prune(await call('POST', '/products', { body: args })));
+
+  tool('update_product', {
+    title: 'Update product',
+    description: 'Change fields on a catalog product. Only send the fields to change. isActive=false hides it from new estimates. productId comes from search_products.',
+    input: {
+      productId: z.string(),
+      sku: z.string().min(1).optional(), name: z.string().min(1).optional(),
+      description: z.string().optional(), modelNumber: z.string().optional(),
+      price: z.number().min(0).optional(), cost: z.number().min(0).optional(),
+      category: z.string().optional(), taxable: z.boolean().optional(), isActive: z.boolean().optional(),
+    },
+    write: true,
+    idempotent: true,
+  }, async ({ productId, ...fields }) => {
+    const body = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+    if (Object.keys(body).length === 0) throw new Error('No fields to update');
+    return prune(await call('PATCH', `/products/${seg(productId)}`, { body }));
+  });
+
   tool('add_comment', {
     title: 'Add comment',
     description: 'Add an internal comment to an estimate or invoice. @mentions notify users.',
