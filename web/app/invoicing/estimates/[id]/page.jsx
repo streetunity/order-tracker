@@ -9,7 +9,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useUnsavedChanges } from "@/contexts/UnsavedChangesContext";
 import InvoicingNav from "@/components/InvoicingNav";
 import "../../modal.css";
-import { searchProducts, searchBundles, useCloseOnOutside } from "@/lib/productSearch";
+import { searchProducts, searchBundles, searchBy, useCloseOnOutside } from "@/lib/productSearch";
 
 const STATUS_COLORS = {
   DRAFT:     { bg: 'rgba(156,163,175,0.1)', border: 'rgba(156,163,175,0.3)', text: '#9ca3af' },
@@ -357,20 +357,11 @@ export default function EstimateDetailPage({ params }) {
 
   if (authLoading || !user) return null;
 
-  const filteredSidebarEstimates = allEstimates
-    .filter(e => {
-      if (sidebarStatus !== "all" && e.status !== sidebarStatus) return false;
-      if (sidebarSearch.trim()) {
-        const q = sidebarSearch.toLowerCase();
-        return (
-          e.estimateNumber?.toLowerCase().includes(q) ||
-          e.customer?.firstName?.toLowerCase().includes(q) ||
-          e.customer?.lastName?.toLowerCase().includes(q) ||
-          e.customer?.companyName?.toLowerCase().includes(q)
-        );
-      }
-      return true;
-    })
+  const filteredSidebarEstimates = searchBy(
+      allEstimates.filter(e => sidebarStatus === "all" || e.status === sidebarStatus),
+      sidebarSearch,
+      e => [e.estimateNumber, e.customer?.companyName, e.customer?.company, e.customer?.firstName, e.customer?.lastName, e.customer?.email, e.customer?.customerNumber]
+    )
     .sort((a, b) =>
       sidebarSortBy === "amount"
         ? (b.total || 0) - (a.total || 0)
