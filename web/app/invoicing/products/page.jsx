@@ -2,12 +2,13 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import InvoicingNav from "@/components/InvoicingNav";
 import "../modal.css";
+import { searchProducts, searchBundles, useCloseOnOutside } from "@/lib/productSearch";
 
 const CATEGORY_OPTIONS = [
   { value: '', label: 'All Categories' },
@@ -46,6 +47,8 @@ export default function ProductsPage() {
   const [bundleFormData, setBundleFormData]         = useState({ name: '', description: '', items: [] });
   const [productSearch, setProductSearch]           = useState("");
   const [showProductDropdown, setShowProductDropdown] = useState(false);
+  const bundlePickerRef = useRef(null);
+  useCloseOnOutside(bundlePickerRef, showProductDropdown, () => setShowProductDropdown(false));
   const [showConfirmModal, setShowConfirmModal]     = useState(false);
   const [confirmConfig, setConfirmConfig]           = useState({ title: "", message: "", onConfirm: null });
   const [formData, setFormData] = useState({ sku: '', name: '', description: '', modelNumber: '', price: '', cost: '', category: '', taxable: true, isActive: true });
@@ -88,17 +91,9 @@ export default function ProductsPage() {
   useEffect(() => { if (user) loadProducts(showInactive, categoryFilter); }, [categoryFilter, showInactive]);
   useEffect(() => { if (user) loadBundles(showBundleInactive); }, [showBundleInactive]);
 
-  const filteredProducts = products.filter(p => {
-    if (!searchTerm) return true;
-    const q = searchTerm.toLowerCase();
-    return p.sku?.toLowerCase().includes(q) || p.name?.toLowerCase().includes(q) || p.description?.toLowerCase().includes(q) || p.modelNumber?.toLowerCase().includes(q);
-  });
-  const filteredBundles = bundles.filter(b => !bundleSearchTerm || b.name?.toLowerCase().includes(bundleSearchTerm.toLowerCase()));
-  const searchedProducts = products.filter(p => {
-    if (!productSearch) return false;
-    const q = productSearch.toLowerCase();
-    return p.isActive && (p.sku?.toLowerCase().includes(q) || p.name?.toLowerCase().includes(q));
-  });
+  const filteredProducts = searchProducts(products, searchTerm);
+  const filteredBundles = searchBundles(bundles, bundleSearchTerm);
+  const searchedProducts = productSearch.trim() ? searchProducts(products.filter(p => p.isActive), productSearch) : [];
 
   const bundlePrice = bundleFormData.items.reduce((s, i) => s + (i.price * i.quantity), 0);
   const bundleCost  = bundleFormData.items.reduce((s, i) => s + ((i.cost || 0) * i.quantity), 0);
@@ -422,7 +417,7 @@ export default function ProductsPage() {
                 {!editingBundle && (
                   <div className="modal-form-group">
                     <label>Products in Bundle</label>
-                    <div style={{ position: "relative" }}>
+                    <div ref={bundlePickerRef} style={{ position: "relative" }}>
                       <input type="text" placeholder="Type to search products..." value={productSearch} onChange={e => { setProductSearch(e.target.value); setShowProductDropdown(true); }} onFocus={() => setShowProductDropdown(true)} />
                       {showProductDropdown && searchedProducts.length > 0 && (
                         <div style={{ position: "absolute", top: "100%", left: 0, right: 0, background: "#1a1a1a", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, marginTop: 4, maxHeight: 250, overflow: "auto", zIndex: 100, boxShadow: "0 4px 20px rgba(0,0,0,0.5)" }}>
