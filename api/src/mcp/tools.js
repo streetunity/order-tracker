@@ -5,13 +5,15 @@
 // side effects match the web app. Results are trimmed to what is useful in a
 // chat and stripped of tokens/secrets.
 //
-// Full create/edit/delete for products, order items, estimates and invoices
-// (estimate/invoice deletes are the app's soft delete). Deliberately NOT
+// Full create/edit/delete for products (incl. spec-sheet/image attachments),
+// bundles, order items, estimates and invoices (estimate/invoice deletes are
+// the app's soft delete). Deliberately NOT
 // exposed: refunds, whole-order deletes, commission approvals/payouts/rep
 // switches, user and settings admin. Do those in the app.
 
 import { s as z } from './schema.js';
-import { api, seg, BackendError } from './backend.js';
+import { api, apiUpload, seg, BackendError } from './backend.js';
+import { fileInput, fetchToolFile } from './files.js';
 import { PUBLIC_ORIGIN, wwwAuthenticate } from './config.js';
 
 const STAGES = [
@@ -126,7 +128,7 @@ export function registerTools(server, ctx) {
   const { user, scopes } = ctx;
   const call = (method, path, opts) => api(user, method, path, opts);
 
-  function tool(name, { title, description, input = {}, write = false, destructive = false, idempotent = false }, handler) {
+  function tool(name, { title, description, input = {}, write = false, destructive = false, idempotent = false, fileParams }, handler) {
     const needed = write ? ['read', 'write'] : ['read'];
     server.registerTool(
       name,
@@ -141,7 +143,10 @@ export function registerTools(server, ctx) {
           idempotentHint: write ? idempotent : true,
           openWorldHint: false,
         },
-        _meta: { securitySchemes: [{ type: 'oauth2', scopes: needed }] },
+        _meta: {
+          securitySchemes: [{ type: 'oauth2', scopes: needed }],
+          ...(fileParams ? { 'openai/fileParams': fileParams } : {}),
+        },
       },
       async (args) => {
         if (write && !scopes.includes('write')) {
@@ -339,10 +344,10 @@ export function registerTools(server, ctx) {
 
   tool('search_products', {
     title: 'Search products',
-    description: 'Product catalog used on estimates and invoices (machines, options, consumables) with prices.',
-    input: { query: z.string().optional(), category: z.string().optional(), limit: limitArg },
-  }, async ({ query, category, limit = 25 }) => {
-    const rows = await call('GET', '/products', { query: { search: query, category } });
+    description: 'Product catalog used on estimates and invoices (machines, options, consumables) with prices. Active products only unless includeInactive. For imports, search by SKU first to avoid duplicates.',
+    input: { query: z.string().optional(), category: z.string().optional(), includeInactive: z.boolean().optional(), limit: limitArg },
+  }, async ({ query, category, includeInactive, limit = 25 }) => {
+    const rows = await call('GET', '/products', { query: { search: query, category, includeInactive: includeInactive ? 'true' : undefined } });
     return { total: rows.length, products: rows.slice(0, limit).map((p) => prune(p)) };
   });
 
@@ -681,6 +686,158 @@ export function registerTools(server, ctx) {
     write: true,
     destructive: true,
   }, async ({ productId }) => prune(await call('DELETE', `/products/${seg(productId)}`)) || { ok: true, productId });
+
+  // ---------------------------------------------------------- catalog extras
+
+  const fileArgs = {
+    file: fileInput.optional().describe('File attached in this chat (PDF, JPG, PNG, WEBP; max 10 MB)'),
+    sourceUrl: z.string().optional().describe('Public https link to the file, if it is not attached in the chat'),
+    fileName: z.string().optional().describe('Name to store it under (defaults to the original file name)'),
+  };
+
+  tool('list_product_categories', {
+    title: 'Product categories',
+    description: 'Distinct product categories already used in the catalog. Reuse these when creating products.',
+  }, async () => call('GET', '/products/categories'));
+
+  tool('list_product_attachments', {
+    title: 'Product attachments',
+    description: 'Files attached to a product (spec sheets, images) with their flags and links.',
+    input: { productId: z.string() },
+  }, async ({ productId }) => prune(await call('GET', `/products/${seg(productId)}/attachments`)) || []);
+
+  tool('attach_product_file', {
+    title: 'Attach file to product',
+    description: 'Upload a spec sheet or image to a product. Pass the file attached in the chat, or a public https sourceUrl. Allowed: PDF, JPG, PNG, WEBP up to 10 MB. includeInEstimate (default true) adds it to estimate PDFs; isPrimary marks the main image. Call once per product when one file covers several products.',
+    input: {
+      productId: z.string(),
+      ...fileArgs,
+      includeInEstimate: z.boolean().optional(),
+      includeInInvoice: z.boolean().optional(),
+      isPrimary: z.boolean().optional(),
+    },
+    write: true,
+    fileParams: ['file'],
+  }, async ({ productId, file, sourceUrl, fileName, includeInEstimate, includeInInvoice, isPrimary }) => {
+    const f = await fetchToolFile({ file, sourceUrl, fileName });
+    const res = await apiUpload(user, `/products/${seg(productId)}/attachments`, {
+      fields: { includeInEstimate, includeInInvoice, isPrimary },
+      file: f,
+    });
+    return { ...prune(res), uploaded: { name: f.name, type: f.type, bytes: f.buffer.length } };
+  });
+
+  tool('update_product_attachment', {
+    title: 'Update product attachment',
+    description: 'Change an attachment\'s flags: includeInEstimate, includeInInvoice, isPrimary, sortOrder.',
+    input: {
+      productId: z.string(), attachmentId: z.string(),
+      includeInEstimate: z.boolean().optional(), includeInInvoice: z.boolean().optional(),
+      isPrimary: z.boolean().optional(), sortOrder: z.number().int().optional(),
+    },
+    write: true,
+    idempotent: true,
+  }, async ({ productId, attachmentId, ...f }) =>
+    prune(await call('PATCH', `/products/${seg(productId)}/attachments/${seg(attachmentId)}`, { body: needFields(pick(f)) })));
+
+  tool('delete_product_attachment', {
+    title: 'Delete product attachment',
+    description: 'Remove a file from a product (also deletes it from storage).',
+    input: { productId: z.string(), attachmentId: z.string() },
+    write: true,
+    destructive: true,
+  }, async ({ productId, attachmentId }) =>
+    prune(await call('DELETE', `/products/${seg(productId)}/attachments/${seg(attachmentId)}`)) || { ok: true, attachmentId });
+
+  tool('search_bundles', {
+    title: 'Search bundles',
+    description: 'Product bundles (packages of catalog products sold together, e.g. machine + options).',
+    input: { query: z.string().optional(), includeInactive: z.boolean().optional(), limit: limitArg },
+  }, async ({ query, includeInactive, limit = 25 }) => {
+    const rows = await call('GET', '/bundles', { query: { search: query, includeInactive: includeInactive ? 'true' : undefined } });
+    return { total: rows.length, bundles: rows.slice(0, limit).map((b) => prune(b)) };
+  });
+
+  tool('get_bundle', {
+    title: 'Get bundle',
+    description: 'One bundle with its component products, quantities, computed price/cost and attachments.',
+    input: { bundleId: z.string() },
+  }, async ({ bundleId }) => prune(await call('GET', `/bundles/${seg(bundleId)}`)));
+
+  const bundleItem = z.object({ productId: z.string(), quantity: z.number().min(0).optional() });
+
+  tool('create_bundle', {
+    title: 'Create bundle',
+    description: 'Create a bundle from catalog products. Price and cost are computed from the components. SKU is generated if omitted.',
+    input: {
+      name: z.string().min(1), sku: z.string().optional(), description: z.string().optional(),
+      items: z.array(bundleItem).optional(),
+    },
+    write: true,
+  }, async (args) => prune(await call('POST', '/bundles', { body: args })));
+
+  tool('update_bundle', {
+    title: 'Update bundle',
+    description: 'Change bundle name, SKU, description or active status. Price is always recomputed from components.',
+    input: {
+      bundleId: z.string(), name: z.string().optional(), sku: z.string().optional(),
+      description: z.string().optional(), isActive: z.boolean().optional(),
+    },
+    write: true,
+    idempotent: true,
+  }, async ({ bundleId, ...f }) => prune(await call('PATCH', `/bundles/${seg(bundleId)}`, { body: needFields(pick(f)) })));
+
+  tool('add_bundle_item', {
+    title: 'Add product to bundle',
+    description: 'Add a catalog product to a bundle.',
+    input: { bundleId: z.string(), productId: z.string(), quantity: z.number().min(0).optional() },
+    write: true,
+  }, async ({ bundleId, ...body }) => prune(await call('POST', `/bundles/${seg(bundleId)}/items`, { body: pick(body) })));
+
+  tool('update_bundle_item', {
+    title: 'Update bundle line',
+    description: 'Change quantity or order of a product inside a bundle. itemId comes from get_bundle.',
+    input: { bundleId: z.string(), itemId: z.string(), quantity: z.number().min(0).optional(), sortOrder: z.number().int().optional() },
+    write: true,
+    idempotent: true,
+  }, async ({ bundleId, itemId, ...f }) => prune(await call('PATCH', `/bundles/${seg(bundleId)}/items/${seg(itemId)}`, { body: needFields(pick(f)) })));
+
+  tool('delete_bundle_item', {
+    title: 'Remove product from bundle',
+    description: 'Remove a product line from a bundle.',
+    input: { bundleId: z.string(), itemId: z.string() },
+    write: true,
+    destructive: true,
+  }, async ({ bundleId, itemId }) => prune(await call('DELETE', `/bundles/${seg(bundleId)}/items/${seg(itemId)}`)) || { ok: true, itemId });
+
+  tool('delete_bundle', {
+    title: 'Delete bundle',
+    description: 'Delete a bundle. The component products are not affected. Confirm with the user first.',
+    input: { bundleId: z.string() },
+    write: true,
+    destructive: true,
+  }, async ({ bundleId }) => prune(await call('DELETE', `/bundles/${seg(bundleId)}`)) || { ok: true, bundleId });
+
+  tool('attach_bundle_file', {
+    title: 'Attach file to bundle',
+    description: 'Upload a spec sheet or image to a bundle (chat attachment or public https sourceUrl). PDF, JPG, PNG, WEBP up to 10 MB.',
+    input: { bundleId: z.string(), ...fileArgs, includeInEstimate: z.boolean().optional() },
+    write: true,
+    fileParams: ['file'],
+  }, async ({ bundleId, file, sourceUrl, fileName, includeInEstimate }) => {
+    const f = await fetchToolFile({ file, sourceUrl, fileName });
+    const res = await apiUpload(user, `/bundles/${seg(bundleId)}/attachments`, { fields: { includeInEstimate }, file: f });
+    return { ...prune(res), uploaded: { name: f.name, type: f.type, bytes: f.buffer.length } };
+  });
+
+  tool('delete_bundle_attachment', {
+    title: 'Delete bundle attachment',
+    description: 'Remove a file from a bundle.',
+    input: { bundleId: z.string(), attachmentId: z.string() },
+    write: true,
+    destructive: true,
+  }, async ({ bundleId, attachmentId }) =>
+    prune(await call('DELETE', `/bundles/${seg(bundleId)}/attachments/${seg(attachmentId)}`)) || { ok: true, attachmentId });
 
   tool('update_order', {
     title: 'Update order',
