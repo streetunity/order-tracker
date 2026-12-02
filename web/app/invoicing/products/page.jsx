@@ -327,6 +327,7 @@ export default function ProductsPage() {
                       </td>
                       <td style={{ padding: "11px 13px", textAlign: "right" }}>
                         <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
+                          <Link href={`/invoicing/bundles/${b.id}`} style={{ padding: "5px 11px", background: "rgba(220,38,38,0.08)", border: "1px solid rgba(220,38,38,0.25)", borderRadius: 6, color: "#f87171", fontSize: 12, textDecoration: "none" }}>Products</Link>
                           <button onClick={() => openEditBundleModal(b)} style={{ padding: "5px 11px", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.09)", borderRadius: 6, color: "rgba(255,255,255,0.7)", fontSize: 12, cursor: "pointer" }}>Edit</button>
                           {b.isActive
                             ? <button onClick={() => confirmDeactivateBundle(b)} style={{ padding: "5px 11px", background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.25)", borderRadius: 6, color: "#f87171", fontSize: 12, cursor: "pointer" }}>Deactivate</button>
@@ -460,8 +461,9 @@ export default function ProductsPage() {
                   </div>
                 )}
                 {editingBundle && (
-                  <div style={{ padding: 12, background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 8, fontSize: 13, color: "rgba(255,255,255,0.4)" }}>
-                    To add or remove products, open the bundle detail page.
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: 12, background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 8, fontSize: 13, color: "rgba(255,255,255,0.4)" }}>
+                    <span>Products, quantities and files are managed on the bundle page.</span>
+                    <Link href={`/invoicing/bundles/${editingBundle.id}`} style={{ flexShrink: 0, padding: "6px 12px", background: "rgba(220,38,38,0.12)", border: "1px solid rgba(220,38,38,0.35)", borderRadius: 6, color: "#f87171", fontSize: 12, fontWeight: 600, textDecoration: "none" }}>Manage products →</Link>
                   </div>
                 )}
               </div>
