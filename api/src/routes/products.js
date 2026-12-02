@@ -416,6 +416,92 @@ export function createProductsRouter(prisma) {
     }
   });
 
+  // Everything that still points at a product. Any entry blocks a permanent delete.
+  async function findProductBlockers(productId) {
+    const [bundleItems, estimateItems, invoiceItems, templateItems] = await Promise.all([
+      prisma.bundleItem.findMany({ where: { productId }, select: { bundle: { select: { id: true, sku: true, name: true } } } }),
+      prisma.estimateItem.findMany({ where: { productId }, select: { estimate: { select: { id: true, estimateNumber: true, isDeleted: true } } } }),
+      prisma.invoiceItem.findMany({ where: { productId }, select: { invoice: { select: { id: true, invoiceNumber: true, isDeleted: true } } } }),
+      prisma.estimateTemplateItem.findMany({ where: { productId }, select: { template: { select: { id: true, name: true } } } }),
+    ]);
+    const uniq = (rows, key) => [...new Map(rows.filter(Boolean).map(r => [r[key], r])).values()];
+    const blockers = [];
+    const bundles = uniq(bundleItems.map(b => b.bundle), 'id');
+    if (bundles.length) blockers.push({ type: 'bundle', count: bundles.length, records: bundles.map(b => ({ id: b.id, sku: b.sku, name: b.name })) });
+    const estimates = uniq(estimateItems.map(e => e.estimate), 'id');
+    if (estimates.length) blockers.push({ type: 'estimate', count: estimates.length, records: estimates.map(e => ({ id: e.id, number: e.estimateNumber, deleted: e.isDeleted || undefined })) });
+    const invoices = uniq(invoiceItems.map(i => i.invoice), 'id');
+    if (invoices.length) blockers.push({ type: 'invoice', count: invoices.length, records: invoices.map(i => ({ id: i.id, number: i.invoiceNumber, deleted: i.isDeleted || undefined })) });
+    const templates = uniq(templateItems.map(t => t.template), 'id');
+    if (templates.length) blockers.push({ type: 'estimateTemplate', count: templates.length, records: templates.map(t => ({ id: t.id, name: t.name })) });
+    return blockers;
+  }
+
+  // POST /products/:id/permanent-delete - Permanently delete a product and its own attachments.
+  // Body { confirm: true } performs the delete; without it this only previews.
+  // Refuses (409) while any bundle, estimate, invoice or estimate template references the product.
+  // Stored files still referenced by another product or bundle attachment are kept.
+  // The soft delete (DELETE /products/:id) is unchanged.
+  router.post('/:id/permanent-delete', requireInvoicingPermission('DELETE_PRODUCT'), async (req, res) => {
+    try {
+      const { id } = req.params;
+      const confirm = req.body?.confirm === true;
+
+      const product = await prisma.product.findUnique({ where: { id }, include: { attachments: true } });
+      if (!product) return res.status(404).json({ error: 'Product not found' });
+
+      const blockers = await findProductBlockers(id);
+      const summary = { productId: product.id, sku: product.sku, name: product.name, attachmentCount: product.attachments.length };
+
+      if (blockers.length) {
+        return res.status(409).json({
+          ...summary, deleted: false, blockers,
+          error: 'Product is still referenced and was not deleted. Remove it from these records first, or deactivate it instead.',
+        });
+      }
+      if (!confirm) {
+        return res.json({ ...summary, deleted: false, preview: true, blockers: [], message: 'No blockers. Send confirm: true to permanently delete.' });
+      }
+
+      // Files another product or bundle still points at must survive.
+      const keys = [...new Set(product.attachments.map(a => a.s3Key))];
+      const [otherProductRefs, bundleRefs] = await Promise.all([
+        prisma.productAttachment.findMany({ where: { s3Key: { in: keys }, productId: { not: id } }, select: { s3Key: true } }),
+        prisma.bundleAttachment.findMany({ where: { s3Key: { in: keys } }, select: { s3Key: true } }),
+      ]);
+      const shared = new Set([...otherProductRefs, ...bundleRefs].map(r => r.s3Key));
+
+      const attachmentsDeleted = await prisma.$transaction(async (tx) => {
+        const del = await tx.productAttachment.deleteMany({ where: { productId: id } });
+        await tx.product.delete({ where: { id } });
+        return del.count;
+      });
+
+      let filesDeleted = 0;
+      const fileErrors = [];
+      for (const key of keys) {
+        if (shared.has(key)) continue;
+        try {
+          await s3Client.send(new DeleteObjectCommand({ Bucket: BUCKET_NAME, Key: key }));
+          filesDeleted++;
+        } catch (s3Err) {
+          console.error('S3 delete error (continuing):', key, s3Err);
+          fileErrors.push({ key, error: s3Err.message });
+        }
+      }
+
+      console.log(`[Products] Permanently deleted ${product.sku} (${id}) by ${req.user?.email || req.user?.name || 'unknown'}`);
+      res.json({
+        ...summary, deleted: true, blockers: [],
+        attachmentsDeleted, filesDeleted, filesKeptShared: shared.size,
+        ...(fileErrors.length ? { fileErrors } : {}),
+      });
+    } catch (error) {
+      console.error('POST /products/:id/permanent-delete error:', error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
   // POST /products/:id/attachments - Upload attachment to S3
   router.post('/:id/attachments', requireInvoicingPermission('MANAGE_PRODUCT_ATTACHMENTS'), upload.single('file'), async (req, res) => {
     try {
