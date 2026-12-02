@@ -681,11 +681,29 @@ export function registerTools(server, ctx) {
 
   tool('delete_product', {
     title: 'Delete product',
-    description: 'Permanently remove a product from the catalog. Prefer update_product isActive=false if it may be needed again. Confirm with the user first.',
+    description: 'Deactivate a product (sets isActive=false; it is hidden from pickers but kept, with its attachments, and can be reactivated with update_product). This does NOT permanently delete. To remove a product for good use permanently_delete_product.',
     input: { productId: z.string() },
     write: true,
     destructive: true,
   }, async ({ productId }) => prune(await call('DELETE', `/products/${seg(productId)}`)) || { ok: true, productId });
+
+  tool('permanently_delete_product', {
+    title: 'Permanently delete product',
+    description: 'Permanently delete a product record and its own attachments (cannot be undone). Refuses while any bundle, estimate, invoice or estimate template references the product and returns those blockers. Files that another product or bundle still uses (for example copies made with copy_product_attachments are separate files and are never touched) are kept. Call first with confirm=false to preview blockers and the attachment count, show that to the user, and only call again with confirm=true after the user explicitly confirms. Returns productId, name, attachmentsDeleted, filesDeleted and blockers.',
+    input: {
+      productId: z.string(),
+      confirm: z.boolean().describe('false = preview only; true = delete (only after the user explicitly confirms)'),
+    },
+    write: true,
+    destructive: true,
+  }, async ({ productId, confirm }) => {
+    try {
+      return prune(await call('POST', `/products/${seg(productId)}/permanent-delete`, { body: { confirm: confirm === true } }));
+    } catch (e) {
+      if (e instanceof BackendError && e.status === 409 && e.body) return prune(e.body);
+      throw e;
+    }
+  });
 
   // ---------------------------------------------------------- catalog extras
 
