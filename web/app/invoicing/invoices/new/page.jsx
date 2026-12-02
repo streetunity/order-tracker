@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import InvoicingNav from "@/components/InvoicingNav";
 import { PAYMENT_SCHEDULE_OPTIONS, isMilestoneSchedule } from '@/lib/paymentSchedule';
+import { searchProducts, searchBundles, useCloseOnOutside } from "@/lib/productSearch";
 
 function GripIcon({ color }) {
   return (
@@ -37,6 +38,8 @@ function NewInvoiceContent() {
   const [selectedCustomer,     setSelectedCustomer]     = useState(null);
   const [customerSearch,       setCustomerSearch]       = useState("");
   const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
+  const customerPickerRef = useRef(null);
+  useCloseOnOutside(customerPickerRef, showCustomerDropdown, () => setShowCustomerDropdown(false));
   // Default to 50/40/10 -- the standard schedule for SMT's custom manufacturing sales.
   // Overridden by the selected customer's defaultPaymentScheduleType when one is set.
   const [paymentScheduleType,  setPaymentScheduleType]  = useState("50_40_10");
@@ -55,6 +58,8 @@ function NewInvoiceContent() {
   const [bundles,             setBundles]             = useState([]);
   const [productSearch,       setProductSearch]       = useState("");
   const [showProductDropdown, setShowProductDropdown] = useState(false);
+  const productPickerRef = useRef(null);
+  useCloseOnOutside(productPickerRef, showProductDropdown, () => setShowProductDropdown(false));
   const [expandedItems,       setExpandedItems]       = useState({});
 
   const [dragIndex,        setDragIndex]        = useState(null);
@@ -195,8 +200,8 @@ function NewInvoiceContent() {
   const shipping = parseFloat(shippingAmount) || 0;
   const total = subtotal - discountAmount + taxAmount + shipping;
 
-  const filteredProducts = products.filter(p => !productSearch || p.name?.toLowerCase().includes(productSearch.toLowerCase()) || p.sku?.toLowerCase().includes(productSearch.toLowerCase()));
-  const filteredBundles  = bundles.filter(b => !productSearch || b.name?.toLowerCase().includes(productSearch.toLowerCase()));
+  const filteredProducts = searchProducts(products, productSearch);
+  const filteredBundles  = searchBundles(bundles, productSearch);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -244,7 +249,7 @@ function NewInvoiceContent() {
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 32, alignItems: "start" }}>
               <div>
                 <h2 style={{ fontSize: "14px", fontWeight: "600", color: "rgba(255,255,255,0.5)", marginBottom: 14, textTransform: "uppercase", letterSpacing: "0.7px" }}>Customer</h2>
-                <div style={{ position: "relative" }}>
+                <div ref={customerPickerRef} style={{ position: "relative" }}>
                   {selectedCustomer ? (
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 14px", background: "rgba(220,38,38,0.08)", border: "1px solid rgba(220,38,38,0.25)", borderRadius: 8 }}>
                       <div>
@@ -296,12 +301,13 @@ function NewInvoiceContent() {
                 style={{ padding: "6px 12px", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 6, color: "rgba(255,255,255,0.9)", cursor: "pointer", fontSize: 13 }}>+ Custom Item</button>
             </div>
 
-            <div style={{ position: "relative", marginBottom: 16 }}>
+            <div ref={productPickerRef} style={{ position: "relative", marginBottom: 16 }}>
               <input type="text" placeholder="Search products or bundles to add…" value={productSearch}
                 onChange={(e) => { setProductSearch(e.target.value); setShowProductDropdown(true); }}
                 onFocus={() => setShowProductDropdown(true)} style={inp} />
-              {showProductDropdown && (filteredProducts.length > 0 || filteredBundles.length > 0) && (
+              {showProductDropdown && (filteredProducts.length > 0 || filteredBundles.length > 0 || productSearch.trim()) && (
                 <div style={{ position: "absolute", top: "100%", left: 0, right: 0, background: "#1a1a1a", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, marginTop: 4, maxHeight: 300, overflow: "auto", zIndex: 100 }}>
+                  {filteredProducts.length === 0 && filteredBundles.length === 0 && <div style={{ padding: "12px 14px", fontSize: 13, color: "rgba(255,255,255,0.4)" }}>No products or bundles match "{productSearch.trim()}"</div>}
                   {filteredBundles.length > 0 && (
                     <>
                       <div style={{ padding: "8px 14px", fontSize: 11, color: "rgba(255,255,255,0.4)", textTransform: "uppercase" }}>Bundles</div>
@@ -388,7 +394,7 @@ function NewInvoiceContent() {
                             <input type="text" value={item.name} onChange={(e) => updateItem(index, "name", e.target.value)} placeholder="Item name" style={{ ...inp, padding: "6px 10px" }} required draggable={false} />
                             {item.sku && <div style={{ fontSize: 12, color: "rgba(255,255,255,0.4)", marginTop: 2 }}>{item.sku}</div>}
                             {item.fromBundleName && <div style={{ fontSize: 11, color: "rgba(255,255,255,0.3)", marginTop: 2 }}>From: {item.fromBundleName}</div>}
-                            {item.description && !expandedItems[index] && <div style={{ fontSize: 11, color: "rgba(255,255,255,0.3)", marginTop: 2, fontStyle: "italic" }}>{item.description.length > 60 ? item.description.substring(0, 60) + "\u2026" : item.description}</div>}
+                            {item.description && !expandedItems[index] && <div style={{ fontSize: 11, color: "rgba(255,255,255,0.3)", marginTop: 2, fontStyle: "italic" }}>{item.description.length > 60 ? item.description.substring(0, 60) + "…" : item.description}</div>}
                           </td>
 
                           <td style={{ padding: "12px 8px", textAlign: "center", verticalAlign: "top" }}>
@@ -549,7 +555,7 @@ function NewInvoiceContent() {
             <Link href="/invoicing/invoices" style={{ padding: "12px 24px", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.9)", textDecoration: "none", fontSize: 14 }}>Cancel</Link>
             <button type="submit" disabled={saving}
               style={{ padding: "12px 24px", background: saving ? "rgba(220,38,38,0.5)" : "linear-gradient(135deg,#dc2626,#b91c1c)", border: "none", borderRadius: 8, color: "white", cursor: saving ? "not-allowed" : "pointer", fontSize: 14, fontWeight: 500 }}>
-              {saving ? "Creating\u2026" : "Create Invoice"}
+              {saving ? "Creating…" : "Create Invoice"}
             </button>
           </div>
         </form>
