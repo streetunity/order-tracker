@@ -10,7 +10,7 @@ export default function TestSendModal({ show, onClose, selTpl, testEmail, setTes
       <div style={DIALOG} onClick={e => e.stopPropagation()}>
         <h3 style={{ fontSize: 16, fontWeight: 600, margin: "0 0 16px" }}>Send Test Email</h3>
         <p style={{ fontSize: 13, color: "rgba(255,255,255,0.4)", marginBottom: 16 }}>
-          Send a test version of \u201c{selTpl?.name}\u201d{isOrderStageSelected ? ` for the ${selectedStageLabel} stage` : ""} with sample data.
+          Send a test version of &#8220;{selTpl?.name}&#8221;{isOrderStageSelected ? ` for the ${selectedStageLabel} stage` : ""} with sample data.
         </p>
         <label style={LBL}>Recipient Email</label>
         <input
@@ -27,7 +27,7 @@ export default function TestSendModal({ show, onClose, selTpl, testEmail, setTes
             disabled={sendingTest || !testEmail}
             style={{ padding: "8px 18px", background: testEmail ? "#dc2626" : "rgba(255,255,255,0.07)", border: "none", borderRadius: 6, color: testEmail ? "#fff" : "rgba(255,255,255,0.3)", cursor: testEmail ? "pointer" : "not-allowed", fontSize: 13, fontWeight: 600 }}
           >
-            {sendingTest ? "Sending\u2026" : "Send Test"}
+            {sendingTest ? "Sending…" : "Send Test"}
           </button>
         </div>
       </div>
