@@ -8,6 +8,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useUnsavedChanges } from "@/contexts/UnsavedChangesContext";
 import InvoicingNav from "@/components/InvoicingNav";
 import "../../modal.css";
+import { searchProducts, searchBundles, useCloseOnOutside } from "@/lib/productSearch";
 
 // Six-dot grip rendered as two columns of three circles.
 // Color is passed in so React controls the hover state (DOM setAttribute
@@ -42,6 +43,8 @@ function NewEstimateContent() {
   const [customers,            setCustomers]            = useState([]);
   const [customerSearch,       setCustomerSearch]       = useState("");
   const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
+  const customerPickerRef = useRef(null);
+  useCloseOnOutside(customerPickerRef, showCustomerDropdown, () => setShowCustomerDropdown(false));
   const [selectedCustomer,     setSelectedCustomer]     = useState(null);
 
   // Dates
@@ -58,6 +61,8 @@ function NewEstimateContent() {
   const [bundles,             setBundles]             = useState([]);
   const [productSearch,       setProductSearch]       = useState("");
   const [showProductDropdown, setShowProductDropdown] = useState(false);
+  const productPickerRef = useRef(null);
+  useCloseOnOutside(productPickerRef, showProductDropdown, () => setShowProductDropdown(false));
   const [expandedItems,       setExpandedItems]       = useState({});
 
   // Drag-and-drop
@@ -228,8 +233,8 @@ function NewEstimateContent() {
            c.company?.toLowerCase().includes(q) || c.companyName?.toLowerCase().includes(q) || c.email?.toLowerCase().includes(q);
   }).slice(0, 10);
 
-  const filteredProducts = products.filter(p => { if (!productSearch) return true; const q = productSearch.toLowerCase(); return p.name?.toLowerCase().includes(q) || p.sku?.toLowerCase().includes(q); });
-  const filteredBundles  = bundles.filter(b => { if (!productSearch) return true; return b.name?.toLowerCase().includes(productSearch.toLowerCase()); });
+  const filteredProducts = searchProducts(products, productSearch);
+  const filteredBundles  = searchBundles(bundles, productSearch);
 
   function selectCustomer(c) { setCustomerId(c.id); setSelectedCustomer(c); setCustomerSearch(""); setShowCustomerDropdown(false); }
 
@@ -324,7 +329,7 @@ function NewEstimateContent() {
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 32, alignItems: "start" }}>
               <div>
                 <h2 style={{ fontSize: "14px", fontWeight: "600", color: "rgba(255,255,255,0.5)", marginBottom: 14, textTransform: "uppercase", letterSpacing: "0.7px" }}>Customer</h2>
-                <div style={{ position: "relative" }}>
+                <div ref={customerPickerRef} style={{ position: "relative" }}>
                   {selectedCustomer ? (
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 14px", background: "rgba(220,38,38,0.08)", border: "1px solid rgba(220,38,38,0.25)", borderRadius: "8px" }}>
                       <div>
@@ -375,12 +380,13 @@ function NewEstimateContent() {
                 style={{ padding: "6px 12px", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "6px", color: "rgba(255,255,255,0.9)", cursor: "pointer", fontSize: "13px" }}>+ Custom Item</button>
             </div>
 
-            <div style={{ position: "relative", marginBottom: 16 }}>
+            <div ref={productPickerRef} style={{ position: "relative", marginBottom: 16 }}>
               <input type="text" placeholder="Search products or bundles to add…" value={productSearch}
                 onChange={(e) => { setProductSearch(e.target.value); setShowProductDropdown(true); }}
                 onFocus={() => setShowProductDropdown(true)} style={inp} />
-              {showProductDropdown && (filteredProducts.length > 0 || filteredBundles.length > 0) && (
+              {showProductDropdown && (filteredProducts.length > 0 || filteredBundles.length > 0 || productSearch.trim()) && (
                 <div style={{ position: "absolute", top: "100%", left: 0, right: 0, background: "#1a1a1a", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "8px", marginTop: 4, maxHeight: "400px", overflow: "auto", zIndex: 100 }}>
+                  {filteredProducts.length === 0 && filteredBundles.length === 0 && <div style={{ padding: "12px 14px", fontSize: 13, color: "rgba(255,255,255,0.4)" }}>No products or bundles match "{productSearch.trim()}"</div>}
                   {filteredBundles.length > 0 && (
                     <>
                       <div style={{ padding: "8px 14px", fontSize: "11px", color: "rgba(255,255,255,0.4)", textTransform: "uppercase", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>Bundles</div>
