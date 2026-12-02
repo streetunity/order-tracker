@@ -312,17 +312,7 @@ export async function generateEstimatePDF(estimate, companySettings) {
           tableY = doc.y + 4;
         }
 
-        // Bundle indicator
-        if (item.fromBundleName) {
-          if (tableY > 720) {
-            doc.addPage();
-            tableY = 50;
-          }
-          doc.fontSize(7)
-            .fillColor('#9ca3af')
-            .text(`From: ${item.fromBundleName}`, 55, tableY);
-          tableY = doc.y + 4;
-        }
+        // Bundle origin (fromBundleName) is internal only -- not printed on customer PDFs.
 
         // Add spacing between items
         tableY += 8;
