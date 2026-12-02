@@ -77,13 +77,17 @@ const redirectPrefixes = [
   ...(process.env.MCP_EXTRA_REDIRECT_PREFIXES || '').split(',').map((s) => s.trim()).filter(Boolean),
 ];
 
+// Loopback redirects (any port) are allowed for desktop clients such as the
+// Codex app and Claude Code, which catch the OAuth callback on the user's own
+// machine (RFC 8252 section 7.3). A code sent there never leaves that machine.
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+
 export function isRedirectUriAllowed(uri) {
   let u;
   try { u = new URL(uri); } catch { return false; }
   if (u.hash) return false;
-  const isLocal = u.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(u.hostname);
-  if (u.protocol !== 'https:' && !(isLocal && process.env.NODE_ENV !== 'production')) return false;
-  if (isLocal && process.env.NODE_ENV !== 'production') return true;
+  if (LOOPBACK_HOSTS.includes(u.hostname)) return u.protocol === 'http:' || u.protocol === 'https:';
+  if (u.protocol !== 'https:') return false;
   return redirectPrefixes.some((p) => uri.startsWith(p));
 }
 
