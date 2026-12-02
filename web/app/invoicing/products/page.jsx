@@ -24,6 +24,8 @@ const fmt = (n) => new Intl.NumberFormat('en-US', { style: 'currency', currency:
 export default function ProductsPage() {
   const router = useRouter();
   const { user, loading: authLoading, getAuthHeaders } = useAuth();
+  // Cost and margin are for ADMIN, ACCOUNTANT and SUPER_ADMIN only (the API also strips them).
+  const canSeeCost = ['SUPER_ADMIN', 'ACCOUNTANT', 'ADMIN'].includes(user?.role);
 
   const [activeTab, setActiveTab]           = useState("products");
   const [products, setProducts]             = useState([]);
@@ -242,12 +244,12 @@ export default function ProductsPage() {
               <table style={{ width: "100%", borderCollapse: "collapse" }}>
                 <thead>
                   <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.1)", background: "linear-gradient(180deg,rgba(255,255,255,0.07),rgba(0,0,0,0.22))" }}>
-                    {TH("Short Name")}{TH("Name")}{TH("Category")}{TH("Price", "right")}{TH("Cost", "right")}{TH("Margin", "right")}{TH("Files", "center")}{TH("Status", "center")}{TH("Actions", "right")}
+                    {TH("Short Name")}{TH("Name")}{TH("Category")}{TH("Price", "right")}{canSeeCost && TH("Cost", "right")}{canSeeCost && TH("Margin", "right")}{TH("Files", "center")}{TH("Status", "center")}{TH("Actions", "right")}
                   </tr>
                 </thead>
                 <tbody>
                   {filteredProducts.length === 0 ? (
-                    <tr><td colSpan={9} style={{ padding: "60px", textAlign: "center", color: "rgba(255,255,255,0.25)", fontSize: 13 }}>{searchTerm ? "No products match" : "No products yet"}</td></tr>
+                    <tr><td colSpan={canSeeCost ? 9 : 7} style={{ padding: "60px", textAlign: "center", color: "rgba(255,255,255,0.25)", fontSize: 13 }}>{searchTerm ? "No products match" : "No products yet"}</td></tr>
                   ) : filteredProducts.map(p => {
                     const fileCount = p.attachments?.length || 0;
                     return (
@@ -259,10 +261,10 @@ export default function ProductsPage() {
                         </td>
                         <td style={{ padding: "11px 13px", color: "rgba(255,255,255,0.55)", fontSize: 13, textTransform: "capitalize" }}>{p.category || <span style={{ color: "rgba(255,255,255,0.2)" }}>&#8212;</span>}</td>
                         <td style={{ padding: "11px 13px", textAlign: "right", fontWeight: 700, color: "rgba(255,255,255,0.88)", fontSize: 13 }}>{fmt(p.price)}</td>
-                        <td style={{ padding: "11px 13px", textAlign: "right", color: "rgba(255,255,255,0.45)", fontSize: 13 }}>{p.cost ? fmt(p.cost) : <span style={{ color: "rgba(255,255,255,0.2)" }}>&#8212;</span>}</td>
-                        <td style={{ padding: "11px 13px", textAlign: "right", fontSize: 13 }}>
+                        {canSeeCost && <td style={{ padding: "11px 13px", textAlign: "right", color: "rgba(255,255,255,0.45)", fontSize: 13 }}>{p.cost ? fmt(p.cost) : <span style={{ color: "rgba(255,255,255,0.2)" }}>&#8212;</span>}</td>}
+                        {canSeeCost && <td style={{ padding: "11px 13px", textAlign: "right", fontSize: 13 }}>
                           {p.marginPercent ? <span style={{ color: parseFloat(p.marginPercent) >= 20 ? '#22c55e' : '#f59e0b', fontWeight: 600 }}>{p.marginPercent}%</span> : <span style={{ color: "rgba(255,255,255,0.2)" }}>&#8212;</span>}
-                        </td>
+                        </td>}
                         <td style={{ padding: "11px 13px", textAlign: "center" }}>
                           <Link
                             href={`/invoicing/products/${p.id}`}
@@ -373,10 +375,10 @@ export default function ProductsPage() {
                   <label>Price</label>
                   <input type="number" step="0.01" value={formData.price} onChange={e => setFormData({...formData, price: e.target.value})} />
                 </div>
-                <div className="modal-form-group">
+                {canSeeCost && <div className="modal-form-group">
                   <label>Cost</label>
                   <input type="number" step="0.01" value={formData.cost} onChange={e => setFormData({...formData, cost: e.target.value})} />
-                </div>
+                </div>}
               </div>
               <div className="modal-form-group">
                 <label>Category</label>
