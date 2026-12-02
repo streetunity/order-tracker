@@ -65,6 +65,7 @@ import { createSurveysRouter } from './routes/surveys.js';
 import { createReferencesRouter } from './routes/references.js';
 import { createMcpOAuthRouter } from './mcp/oauth.js';
 import { createMcpRouter } from './mcp/server.js';
+import { hideCostFromNonAdmins, backfillItemCosts } from './utils/costVisibility.js';
 
 const prisma = new PrismaClient();
 const app = express();
@@ -352,12 +353,13 @@ app.use('/global-documents', authGuard, globalDocumentsRouter);
 
 app.use('/leads', authGuard, leadsRouter);
 app.use('/customers', authGuard, customersRouter);
-app.use('/estimates', authGuard, estimatesRouter);
+app.use('/estimates', authGuard, backfillItemCosts(prisma), estimatesRouter);
 app.use('/estimates', authGuard, estimatePdfRouter);
-app.use('/invoices', authGuard, invoicesRouter);
+app.use('/invoices', authGuard, backfillItemCosts(prisma), invoicesRouter);
 app.use('/invoices', authGuard, invoicePdfRouter);
-app.use('/products', authGuard, productsRouter);
-app.use('/bundles', authGuard, bundlesRouter);
+// Product/bundle cost and margin: ADMIN, ACCOUNTANT, SUPER_ADMIN only (stripped for everyone else).
+app.use('/products', authGuard, hideCostFromNonAdmins, productsRouter);
+app.use('/bundles', authGuard, hideCostFromNonAdmins, bundlesRouter);
 app.use('/estimate-templates', authGuard, estimateTemplatesRouter);
 app.use('/payments', authGuard, paymentsRouter);
 app.use('/invoicing-reports', authGuard, invoicingReportsRouter);
