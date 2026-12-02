@@ -29,6 +29,8 @@ export default function InvoiceDetailPage({ params }) {
   const { id } = params;
   const router = useRouter();
   const { user, loading: authLoading, getAuthHeaders } = useAuth();
+  // Matches the server: VOID_INVOICE, DELETE_INVOICE and RECORD_PAYMENT allow SUPER_ADMIN, ACCOUNTANT and ADMIN.
+  const canManagePayments = ['SUPER_ADMIN', 'ACCOUNTANT', 'ADMIN'].includes(user?.role);
   const [invoice, setInvoice] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -173,7 +175,11 @@ export default function InvoiceDetailPage({ params }) {
           scheduleItemId: selectedScheduleItem?.id,
         }),
       });
-      if (!res.ok) { const d = await res.json(); throw new Error(d.error || "Failed to record payment"); }
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        if (res.status === 403) throw new Error("You don't have permission to record payments.");
+        throw new Error(d.error || "Failed to record payment");
+      }
       const data = await res.json();
       setInvoice(data.invoice);
       setShowPaymentModal(false);
@@ -238,7 +244,11 @@ export default function InvoiceDetailPage({ params }) {
     setShowConfirmModal(false); setSaving(true);
     try {
       const res = await fetch(`/api/invoices/${id}/void`, { method: "POST", headers: getAuthHeaders() });
-      if (!res.ok) { const d = await res.json(); throw new Error(d.error || "Failed to void invoice"); }
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        if (res.status === 403) throw new Error("You don't have permission to void invoices.");
+        throw new Error(d.error || "Failed to void invoice");
+      }
       setInvoice(await res.json());
     } catch (e) { setError(e.message); }
     finally { setSaving(false); }
@@ -248,14 +258,18 @@ export default function InvoiceDetailPage({ params }) {
     setShowConfirmModal(false); setSaving(true);
     try {
       const res = await fetch(`/api/invoices/${id}`, { method: "DELETE", headers: getAuthHeaders() });
-      if (!res.ok) throw new Error("Failed to delete invoice");
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        if (res.status === 403) throw new Error("You don't have permission to delete invoices.");
+        throw new Error(d.error || d.message || "Failed to delete invoice");
+      }
       router.push("/invoicing/invoices");
     } catch (e) { setError(e.message); setSaving(false); }
   }
 
   const formatCurrency = (n) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n || 0);
-  const formatDate     = (d) => d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '\u2014';
-  const formatDateTime = (d) => d ? new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }) : '\u2014';
+  const formatDate     = (d) => d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
+  const formatDateTime = (d) => d ? new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }) : '—';
   const isOverdue = invoice?.dueDate && new Date(invoice.dueDate) < new Date() && !['PAID','VOID'].includes(invoice?.status);
 
   const inputStyle   = { padding: "10px 14px", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "8px", color: "rgba(255,255,255,0.9)", fontSize: "14px", width: "100%", boxSizing: "border-box" };
@@ -386,7 +400,7 @@ export default function InvoiceDetailPage({ params }) {
       <div style={{ display: "flex", paddingTop: 60, minHeight: "100vh", background: "#0f0f0f" }}>
         {sidebarJSX}
         <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <div style={{ color: "rgba(255,255,255,0.35)", fontSize: 14 }}>Loading invoice\u2026</div>
+          <div style={{ color: "rgba(255,255,255,0.35)", fontSize: 14 }}>Loading invoice&#8230;</div>
         </div>
       </div>
     </>
@@ -399,7 +413,7 @@ export default function InvoiceDetailPage({ params }) {
         {sidebarJSX}
         <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <div style={{ textAlign: "center" }}>
-            <div style={{ fontSize: 48, marginBottom: 16 }}>\ud83d\udcca</div>
+            <div style={{ fontSize: 48, marginBottom: 16 }}>&#128202;</div>
             <p style={{ color: "rgba(255,255,255,0.5)", marginBottom: 20 }}>{error || "Invoice not found"}</p>
             <Link href="/invoicing/invoices" style={{ padding: "10px 20px", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.9)", textDecoration: "none" }}>Back to Invoices</Link>
           </div>
@@ -409,7 +423,7 @@ export default function InvoiceDetailPage({ params }) {
   );
 
   const statusColor = STATUS_COLORS[invoice.status] || STATUS_COLORS.DRAFT;
-  const canPay = invoice.balanceDue > 0 && invoice.status !== 'VOID';
+  const canPay = canManagePayments && invoice.balanceDue > 0 && invoice.status !== 'VOID';
 
   // Derive which schedule item is next -- shown in the modal hint
   const nextPendingScheduleItem = invoice.paymentSchedule?.find(item => item.status === 'PENDING');
@@ -516,8 +530,8 @@ export default function InvoiceDetailPage({ params }) {
                   {showMoreMenu && (
                     <div className="invoice-action-menu">
                       {invoice.status === 'DRAFT' && <button onClick={() => { setShowMoreMenu(false); updateStatus('SENT'); }}>Mark as Sent</button>}
-                      {invoice.status !== 'VOID' && invoice.amountPaid === 0 && <button onClick={() => { setShowMoreMenu(false); confirmVoidInvoice(); }}>Void Invoice</button>}
-                      <button onClick={() => { setShowMoreMenu(false); confirmDeleteInvoice(); }} style={{ color: "#ef4444" }}>Delete Invoice</button>
+                      {canManagePayments && invoice.status !== 'VOID' && invoice.amountPaid === 0 && <button onClick={() => { setShowMoreMenu(false); confirmVoidInvoice(); }}>Void Invoice</button>}
+                      {canManagePayments && <button onClick={() => { setShowMoreMenu(false); confirmDeleteInvoice(); }} style={{ color: "#ef4444" }}>Delete Invoice</button>}
                     </div>
                   )}
                 </div>
@@ -528,7 +542,7 @@ export default function InvoiceDetailPage({ params }) {
           {error && (
             <div style={{ padding: "12px 16px", marginBottom: 20, background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.3)", borderRadius: 8, color: "#ef4444" }}>
               {error}
-              <button onClick={() => setError("")} style={{ float: "right", background: "none", border: "none", color: "#ef4444", cursor: "pointer" }}>\u00d7</button>
+              <button onClick={() => setError("")} style={{ float: "right", background: "none", border: "none", color: "#ef4444", cursor: "pointer" }}>&#215;</button>
             </div>
           )}
 
@@ -683,7 +697,7 @@ export default function InvoiceDetailPage({ params }) {
                             <span style={{ padding: "4px 10px", background: item.status === 'PAID' ? "rgba(34,197,94,0.1)" : "rgba(245,158,11,0.1)", border: `1px solid ${item.status === 'PAID' ? "rgba(34,197,94,0.3)" : "rgba(245,158,11,0.3)"}`, borderRadius: 6, color: item.status === 'PAID' ? "#22c55e" : "#f59e0b", fontSize: 12 }}>{item.status}</span>
                           </td>
                           <td style={{ padding: "12px 8px", textAlign: "center" }}>
-                            {item.status !== 'PAID' && (
+                            {canManagePayments && item.status !== 'PAID' && (
                               <button
                                 onClick={() => openPaymentModal(item)}
                                 style={{ padding: "4px 10px", background: "rgba(245,158,11,0.1)", border: "1px solid rgba(245,158,11,0.3)", borderRadius: 6, color: "#f59e0b", cursor: "pointer", fontSize: 12 }}
@@ -773,7 +787,7 @@ export default function InvoiceDetailPage({ params }) {
                     style={{ marginTop: 16, width: "100%", padding: "11px", background: "linear-gradient(135deg,#dc2626,#b91c1c)", border: "none", borderRadius: 8, color: "white", cursor: "pointer", fontSize: 14, fontWeight: 700 }}
                   >
                     {nextPendingScheduleItem
-                      ? `Record ${nextPendingScheduleItem.description} \u2014 ${formatCurrency(nextPendingScheduleItem.amount)}`
+                      ? `Record ${nextPendingScheduleItem.description} — ${formatCurrency(nextPendingScheduleItem.amount)}`
                       : "Record Payment"}
                   </button>
                 )}
