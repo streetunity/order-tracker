@@ -65,7 +65,7 @@ export default function InvoicingDashboard() {
   }, [user, getAuthHeaders]);
 
   const fmt = (v) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(v || 0);
-  const fmtDate = (d) => d ? new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "\u2014";
+  const fmtDate = (d) => d ? new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—";
 
   const STATUS_COLORS = {
     DRAFT:     { bg: "rgba(107,114,128,0.12)", text: "#9ca3af",  border: "rgba(107,114,128,0.25)" },
@@ -122,7 +122,7 @@ export default function InvoicingDashboard() {
                   <p style={{ color: "rgba(255,255,255,0.48)", fontSize: 14, margin: 0 }}>Pipeline, estimates, invoices, and new leads at a glance.</p>
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
-                  <Link href="/invoicing/leads/new"     style={actionBtn}><span style={{ fontSize: 15, lineHeight: 1 }}>+</span> New Lead</Link>
+                  <Link href="/invoicing/customers/new" style={actionBtn}><span style={{ fontSize: 15, lineHeight: 1 }}>+</span> New Customer</Link>
                   <Link href="/invoicing/estimates/new" style={actionBtn}><span style={{ fontSize: 15, lineHeight: 1 }}>+</span> Estimate</Link>
                   <Link href="/invoicing/invoices/new"  style={actionBtn}><span style={{ fontSize: 15, lineHeight: 1 }}>+</span> Invoice</Link>
                 </div>
@@ -133,7 +133,7 @@ export default function InvoicingDashboard() {
                 {[
                   { label: "Total Pipeline",   value: fmt(stats?.totalPipeline),  sub: "Active estimate value",   color: "#ff4b4b", icon: "📈", accent: "linear-gradient(180deg,rgba(220,38,38,0.18),rgba(220,38,38,0.065))" },
                   { label: "Open Estimates",   value: stats?.totalEstimates ?? 0, sub: "Awaiting response",        color: "rgba(255,255,255,0.94)", icon: "📋", accent: "linear-gradient(180deg,#202020,#151515)" },
-                  { label: "Pending Invoices", value: loading ? "\u2014" : pendingInvoices.length, sub: "Sent & awaiting payment", color: "#f59e0b", icon: "💳", accent: "linear-gradient(180deg,rgba(245,158,11,0.12),rgba(245,158,11,0.045))" },
+                  { label: "Pending Invoices", value: loading ? "—" : pendingInvoices.length, sub: "Sent & awaiting payment", color: "#f59e0b", icon: "💳", accent: "linear-gradient(180deg,rgba(245,158,11,0.12),rgba(245,158,11,0.045))" },
                   { label: "Avg Deal Size",    value: fmt(stats?.avgDealSize),    sub: "Per estimate",             color: "rgba(255,255,255,0.94)", icon: "🎯", accent: "linear-gradient(180deg,#202020,#151515)" },
                 ].map((s) => (
                   <div key={s.label} className="dash-stat-card" style={{ background: s.accent, borderRadius: 10, padding: "18px 20px", position: "relative", overflow: "hidden" }}>
@@ -185,7 +185,7 @@ export default function InvoicingDashboard() {
                   <Link key={lead.id} href={`/invoicing/leads/${lead.id}`} className="dash-row-link" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "11px 20px", textDecoration: "none", borderBottom: "1px solid rgba(255,255,255,0.03)" }}>
                     <div style={{ minWidth: 0 }}>
                       <div style={{ color: "rgba(255,255,255,0.85)", fontWeight: 500, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{lead.firstName} {lead.lastName}</div>
-                      <div style={{ color: "rgba(255,255,255,0.35)", fontSize: 11, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{lead.company || lead.email || "\u2014"}</div>
+                      <div style={{ color: "rgba(255,255,255,0.35)", fontSize: 11, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{lead.company || lead.email || "—"}</div>
                     </div>
                     <span style={{ padding: "2px 8px", background: sc(lead.status).bg, border: `1px solid ${sc(lead.status).border}`, borderRadius: 4, color: sc(lead.status).text, fontSize: 10, fontWeight: 700, letterSpacing: "0.4px", flexShrink: 0, marginLeft: 10 }}>{lead.status}</span>
                   </Link>
@@ -215,7 +215,7 @@ export default function InvoicingDashboard() {
                   <Link key={est.id} href={`/invoicing/estimates/${est.id}`} className="dash-row-link" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "11px 20px", textDecoration: "none", borderBottom: "1px solid rgba(255,255,255,0.03)" }}>
                     <div style={{ minWidth: 0 }}>
                       <div style={{ color: "rgba(255,255,255,0.85)", fontWeight: 600, fontSize: 13, fontFamily: "monospace", letterSpacing: "0.3px" }}>{est.estimateNumber}</div>
-                      <div style={{ color: "rgba(255,255,255,0.35)", fontSize: 11, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{est.customer?.companyName || `${est.customer?.firstName || ""} ${est.customer?.lastName || ""}`.trim() || "\u2014"}</div>
+                      <div style={{ color: "rgba(255,255,255,0.35)", fontSize: 11, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{est.customer?.companyName || `${est.customer?.firstName || ""} ${est.customer?.lastName || ""}`.trim() || "—"}</div>
                     </div>
                     <div style={{ textAlign: "right", flexShrink: 0, marginLeft: 10 }}>
                       <div style={{ color: "rgba(255,255,255,0.85)", fontWeight: 700, fontSize: 13 }}>{fmt(est.total)}</div>
@@ -249,7 +249,7 @@ export default function InvoicingDashboard() {
                     <Link key={inv.id} href={`/invoicing/invoices/${inv.id}`} className="dash-row-link" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "11px 20px", textDecoration: "none", borderBottom: "1px solid rgba(255,255,255,0.03)", background: isOverdue ? "rgba(239,68,68,0.04)" : "transparent" }}>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ color: "rgba(255,255,255,0.85)", fontWeight: 600, fontSize: 13, fontFamily: "monospace", letterSpacing: "0.3px" }}>{inv.invoiceNumber}</div>
-                        <div style={{ fontSize: 11, marginTop: 2, color: isOverdue ? "#f87171" : "rgba(255,255,255,0.35)" }}>{isOverdue ? "\u26a0 Overdue \u00b7 " : "Due "}{fmtDate(inv.dueDate)}</div>
+                        <div style={{ fontSize: 11, marginTop: 2, color: isOverdue ? "#f87171" : "rgba(255,255,255,0.35)" }}>{isOverdue ? "⚠ Overdue · " : "Due "}{fmtDate(inv.dueDate)}</div>
                       </div>
                       <div style={{ textAlign: "right", flexShrink: 0, marginLeft: 10 }}>
                         <div style={{ color: isOverdue ? "#f87171" : "rgba(255,255,255,0.85)", fontWeight: 700, fontSize: 13 }}>{fmt(inv.balanceDue)}</div>
