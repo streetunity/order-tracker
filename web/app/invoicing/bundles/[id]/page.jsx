@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import InvoicingNav from "@/components/InvoicingNav";
 import "../../modal.css";
+import { searchProducts, useCloseOnOutside } from "@/lib/productSearch";
 
 export default function BundleDetailPage() {
   const router = useRouter();
@@ -24,7 +25,9 @@ export default function BundleDetailPage() {
   const [success, setSuccess] = useState("");
   const [isEditing, setIsEditing] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
+  const productPickerRef = useRef(null);
   const [searchResults, setSearchResults] = useState([]);
+  useCloseOnOutside(productPickerRef, searchResults.length > 0, () => setSearchResults([]));
 
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [confirmConfig, setConfirmConfig] = useState({ title: "", message: "", onConfirm: null, danger: true });
@@ -64,13 +67,9 @@ export default function BundleDetailPage() {
 
   useEffect(() => {
     if (saving) { setSearchResults([]); return; }
-    if (searchTerm.length >= 2) {
+    if (searchTerm.trim().length >= 2) {
       const existingIds = bundle?.items?.map(i => i.productId) || [];
-      setSearchResults(products.filter(p =>
-        !existingIds.includes(p.id) &&
-        (p.sku.toLowerCase().includes(searchTerm.toLowerCase()) ||
-         p.name.toLowerCase().includes(searchTerm.toLowerCase()))
-      ).slice(0, 5));
+      setSearchResults(searchProducts(products.filter(p => !existingIds.includes(p.id)), searchTerm).slice(0, 8));
     } else {
       setSearchResults([]);
     }
@@ -312,7 +311,7 @@ export default function BundleDetailPage() {
             <div style={sec}>
               <h2 style={{ fontSize: 16, fontWeight: 600, color: "rgba(255,255,255,0.9)", marginBottom: 16 }}>Products in Bundle ({bundle.items?.length || 0})</h2>
 
-              <div style={{ position: "relative", marginBottom: 16 }}>
+              <div ref={productPickerRef} style={{ position: "relative", marginBottom: 16 }}>
                 <input type="text" value={searchTerm}
                   onChange={e => !saving && setSearchTerm(e.target.value)}
                   style={{ ...inp, opacity: saving ? 0.5 : 1, cursor: saving ? "not-allowed" : "text" }}

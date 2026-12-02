@@ -2,11 +2,12 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import InvoicingNav from "@/components/InvoicingNav";
+import { searchProducts, useCloseOnOutside } from "@/lib/productSearch";
 
 export default function NewBundlePage() {
   const router = useRouter();
@@ -15,7 +16,9 @@ export default function NewBundlePage() {
   const [error, setError] = useState("");
   const [products, setProducts] = useState([]);
   const [searchTerm, setSearchTerm] = useState("");
+  const productPickerRef = useRef(null);
   const [searchResults, setSearchResults] = useState([]);
+  useCloseOnOutside(productPickerRef, searchResults.length > 0, () => setSearchResults([]));
 
   const [formData, setFormData] = useState({ name: "", description: "" });
   const [bundleItems, setBundleItems] = useState([]);
@@ -40,13 +43,9 @@ export default function NewBundlePage() {
   }
 
   useEffect(() => {
-    if (searchTerm.length >= 2) {
+    if (searchTerm.trim().length >= 2) {
       const existing = bundleItems.map(i => i.productId);
-      setSearchResults(products.filter(p =>
-        !existing.includes(p.id) &&
-        (p.sku.toLowerCase().includes(searchTerm.toLowerCase()) ||
-         p.name.toLowerCase().includes(searchTerm.toLowerCase()))
-      ).slice(0, 5));
+      setSearchResults(searchProducts(products.filter(p => !existing.includes(p.id)), searchTerm).slice(0, 8));
     } else {
       setSearchResults([]);
     }
@@ -124,7 +123,7 @@ export default function NewBundlePage() {
           <div style={sec}>
             <h2 style={{ fontSize: 16, fontWeight: 600, color: "rgba(255,255,255,0.9)", marginBottom: 16 }}>Products in Bundle</h2>
 
-            <div style={{ position: "relative", marginBottom: 16 }}>
+            <div ref={productPickerRef} style={{ position: "relative", marginBottom: 16 }}>
               <label style={lbl}>Add Product</label>
               <input type="text" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} style={inp} placeholder="Search by product name or SKU..." />
               {searchResults.length > 0 && (

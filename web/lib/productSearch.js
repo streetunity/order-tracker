@@ -1,6 +1,6 @@
 // Search for the "Search products or bundles to add" boxes on estimates and invoices.
 // Words can be in any order, punctuation and spacing are ignored ("ss3015" finds "SS-3015"),
-// small typos are forgiven, and it looks at name, SKU, model number, category and description.
+// small typos in words are forgiven (not in numbers), and it looks at name, SKU, model number, category and description.
 // Bundles also match on the names and SKUs of the products inside them.
 import { useEffect } from "react";
 
@@ -29,7 +29,7 @@ const bundleFields  = (b) => [
   ...(b.items || []).flatMap(i => [i.product?.name, i.product?.sku, i.product?.modelNumber]),
 ];
 
-function score(item, fieldsOf, q, tokens) {
+function score(item, fieldsOf, q, tokens, nameOf, skuOf) {
   const fields = fieldsOf(item);
   const text = norm(fields.join(" "));
   const flat = compact(fields.join(" "));
@@ -40,10 +40,10 @@ function score(item, fieldsOf, q, tokens) {
     if (!tc) continue;
     if (words.some(w => w.startsWith(t))) total += 3;
     else if (text.includes(t) || flat.includes(tc)) total += 2;
-    else if (t.length >= 4 && words.some(w => withinOneEdit(w, t) || (w.length > t.length && withinOneEdit(w.slice(0, t.length), t)))) total += 1;
+    else if (t.length >= 4 && !/\d/.test(t) && words.some(w => withinOneEdit(w, t) || (w.length > t.length && withinOneEdit(w.slice(0, t.length), t)))) total += 1;
     else return 0; // every word typed has to match something
   }
-  const name = norm(item.name), sku = compact(item.sku), qc = compact(q);
+  const name = norm(nameOf(item)), sku = compact(skuOf(item)), qc = compact(q);
   if (sku && sku === qc) total += 100;
   if (name.startsWith(norm(q))) total += 50;
   else if (name.includes(norm(q))) total += 20;
@@ -51,13 +51,13 @@ function score(item, fieldsOf, q, tokens) {
   return total;
 }
 
-function search(list, query, fieldsOf) {
+function search(list, query, fieldsOf, nameOf = (i) => i.name, skuOf = (i) => i.sku) {
   const q = String(query ?? "").trim();
   if (!q) return list;
   const tokens = norm(q).split(" ").filter(Boolean);
   if (!tokens.length) return list;
   return list
-    .map((item, idx) => ({ item, idx, s: score(item, fieldsOf, q, tokens) }))
+    .map((item, idx) => ({ item, idx, s: score(item, fieldsOf, q, tokens, nameOf, skuOf) }))
     .filter(r => r.s > 0)
     .sort((a, b) => b.s - a.s || a.idx - b.idx)
     .map(r => r.item);
@@ -65,6 +65,9 @@ function search(list, query, fieldsOf) {
 
 export const searchProducts = (list, query) => search(list, query, productFields);
 export const searchBundles  = (list, query) => search(list, query, bundleFields);
+
+// Same search for any list: fieldsOf returns the text fields to look in; the first one ranks highest.
+export const searchBy = (list, query, fieldsOf) => search(list, query, fieldsOf, (i) => fieldsOf(i)[0], () => "");
 
 // Closes a dropdown when you click outside it or press Escape.
 export function useCloseOnOutside(ref, open, onClose) {
