@@ -52,7 +52,7 @@ export function normalizePostal(raw, country) {
   if (!t) return null;
   const ca = t.match(CA_POSTAL);
   if (ca) return { code: `${ca[1]} ${ca[2]}`.toUpperCase(), country: 'CA' };
-  const five = t.match(/^(\d{5})(?:-\d{4})?$/);
+  const five = t.replace(/\s+/g, '').match(/^(\d{5})(?:-?\d{4})?$/);
   if (five) return { code: five[1], country: country === 'MX' ? 'MX' : 'US' };
   return null;
 }
@@ -80,12 +80,28 @@ function nominatim(params, country = 'US') {
 
 const zipCache = new Map();
 
+// Zippopotam.us fallback for postal-only lookups (Nominatim's postal index has gaps).
+// Canada is keyed by the first 3 characters (FSA).
+async function zippopotam(code, country) {
+  const key = country === 'CA' ? code.slice(0, 3) : code;
+  try {
+    const data = await fetchJson(`https://api.zippopotam.us/${country.toLowerCase()}/${encodeURIComponent(key)}`, { 'User-Agent': USER_AGENT });
+    const pl = data?.places?.[0];
+    if (!pl) return null;
+    const lat = Number(pl.latitude), lng = Number(pl.longitude);
+    return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+  } catch (e) {
+    if (!/HTTP 404/.test(e.message)) console.warn('[GEOCODE] Zippopotam lookup failed:', e.message);
+    return null;
+  }
+}
+
 export async function geocodeZip(zip, country) {
   const p = normalizePostal(zip, country);
   if (!p) return null;
   const key = `${p.country}:${p.code}`;
   if (zipCache.has(key)) return zipCache.get(key);
-  const hit = await nominatim({ postalcode: p.code }, p.country);
+  const hit = (await nominatim({ postalcode: p.code }, p.country)) || (await zippopotam(p.code, p.country));
   if (hit) zipCache.set(key, hit);
   return hit;
 }
