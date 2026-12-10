@@ -501,8 +501,8 @@ export default function ReferencesPage() {
       const hit = await api(`/zip/${encodeURIComponent(z)}?country=${zipCountry}`);
       setNear({ zip: z, lat: hit.lat, lng: hit.lng });
       setFocus({ lat: hit.lat, lng: hit.lng, zoom: 6, key: Date.now() });
-    } catch {
-      setZipErr('ZIP / postal code not found');
+    } catch (err) {
+      setZipErr(/not found/i.test(err.message) ? 'ZIP / postal code not found' : `ZIP lookup failed: ${err.message}`);
       setNear(null);
     }
   }
@@ -609,25 +609,23 @@ export default function ReferencesPage() {
           <section aria-label="Customer list" style={{ flex: '1 1 300px', maxWidth: '360px', minWidth: 0, background: '#111', border: '1px solid #1f1f1f', borderRadius: '12px', display: 'flex', flexDirection: 'column', height: panelHeight, minHeight: '520px', overflow: 'hidden' }}>
             <div style={{ padding: '14px', borderBottom: '1px solid #1f1f1f', display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <Field label="Search"><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Company, contact, city, machine..." style={inputSt} /></Field>
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <form onSubmit={findNear} style={{ flex: 1, minWidth: 0 }}>
-                  <Field label="Near ZIP / postal">
-                    <div style={{ display: 'flex', gap: '6px' }}>
-                      <select aria-label="Country for ZIP search" value={zipCountry} onChange={e => setZipCountry(e.target.value)} style={{ ...inputSt, width: '62px', padding: '10px 4px', flexShrink: 0 }}>
-                        <option value="US">US</option><option value="CA">CA</option><option value="MX">MX</option>
-                      </select>
-                      <input value={zipInput} onChange={e => { setZipInput(e.target.value); if (!e.target.value) setNear(null); }} placeholder={POSTAL_HINTS[zipCountry]} maxLength={7} style={inputSt} />
-                      <button type="submit" style={{ ...btn, padding: '0 12px' }}>Go</button>
-                    </div>
-                  </Field>
-                </form>
-                <Field label="Machine" style={{ flex: 1 }}>
-                  <select value={typeFilter} onChange={e => setTypeFilter(e.target.value)} style={inputSt}>
-                    <option value="">Any</option>
-                    {MACHINE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-                  </select>
+              <form onSubmit={findNear} style={{ minWidth: 0 }}>
+                <Field label="Near ZIP / postal">
+                  <div style={{ display: 'flex', gap: '6px', minWidth: 0 }}>
+                    <select aria-label="Country for ZIP search" value={zipCountry} onChange={e => { setZipCountry(e.target.value); setZipErr(''); }} style={{ ...inputSt, width: '64px', padding: '10px 4px', flex: '0 0 64px' }}>
+                      <option value="US">US</option><option value="CA">CA</option><option value="MX">MX</option>
+                    </select>
+                    <input value={zipInput} onChange={e => { setZipInput(e.target.value); setZipErr(''); if (!e.target.value) setNear(null); }} placeholder={POSTAL_HINTS[zipCountry]} maxLength={10} style={{ ...inputSt, flex: '1 1 auto', width: 'auto', minWidth: 0 }} />
+                    <button type="submit" style={{ ...btn, padding: '0 14px', flex: '0 0 auto' }}>Go</button>
+                  </div>
                 </Field>
-              </div>
+              </form>
+              <Field label="Machine">
+                <select value={typeFilter} onChange={e => setTypeFilter(e.target.value)} style={inputSt}>
+                  <option value="">Any</option>
+                  {MACHINE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+                </select>
+              </Field>
               {zipErr && <div style={{ color: '#fca5a5', fontSize: '12px' }}>{zipErr}</div>}
               {near && <div style={{ fontSize: '12px', color: '#9a9a9a' }}>Sorted by distance from {near.zip}. <button type="button" onClick={() => { setNear(null); setZipInput(''); }} style={linkBtn}>Clear</button></div>}
               <div role="group" aria-label="Reference status" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
