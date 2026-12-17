@@ -269,6 +269,11 @@
   color: #9ca3af;
 }
 
+.priority-badge.preparing {
+  background: rgba(16, 185, 129, 0.15);
+  color: #10b981;
+}
+
 /* Status Text */
 .status-text {
   font-size: 13px;

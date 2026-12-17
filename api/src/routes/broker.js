@@ -23,6 +23,10 @@ const requireBrokerRole = (req, res, next) => {
   next();
 };
 
+// Stages a broker can see. SHIPPING ("Preparing Container") is included so
+// brokers can start on customs paperwork before the container sails.
+const BROKER_VISIBLE_STAGES = ['SHIPPING', 'AT_SEA'];
+
 function calculateDaysAtSeaAndPriority(item, now) {
   let atSeaDate;
   if (item.statusEvents && item.statusEvents.length > 0) {
@@ -67,7 +71,7 @@ export function createBrokerRouter() {
   router.get('/items-at-sea', authGuard, requireBrokerRole, async (req, res) => {
     try {
       const items = await prisma.orderItem.findMany({
-        where: { currentStage: 'AT_SEA', archivedAt: null },
+        where: { currentStage: { in: BROKER_VISIBLE_STAGES }, archivedAt: null },
         include: {
           order: {
             select: {
@@ -83,17 +87,21 @@ export function createBrokerRouter() {
 
       const now = new Date();
       const itemsWithPriority = items.map(item => {
+        // Not sailed yet: no at-sea clock, flagged PREPARING and sorted last.
+        if (item.currentStage !== 'AT_SEA') {
+          return { ...item, priority: 'PREPARING', daysAtSea: null, daysUntilArrival: null };
+        }
         const { daysAtSea, priority } = calculateDaysAtSeaAndPriority(item, now);
         return { ...item, priority, daysAtSea, daysUntilArrival: 15 - daysAtSea };
       });
 
-      const priorityOrder = { 'CRITICAL': 0, 'HIGH': 1, 'MEDIUM': 2, 'NORMAL': 3 };
+      const priorityOrder = { 'CRITICAL': 0, 'HIGH': 1, 'MEDIUM': 2, 'NORMAL': 3, 'PREPARING': 4 };
       itemsWithPriority.sort((a, b) => {
         const diff = priorityOrder[a.priority] - priorityOrder[b.priority];
-        return diff !== 0 ? diff : b.daysAtSea - a.daysAtSea;
+        return diff !== 0 ? diff : (b.daysAtSea || 0) - (a.daysAtSea || 0);
       });
 
-      console.log(`[BROKER] Found ${itemsWithPriority.length} items at AT_SEA stage`);
+      console.log(`[BROKER] Found ${itemsWithPriority.length} items at SHIPPING/AT_SEA`);
       res.json(itemsWithPriority);
     } catch (error) {
       console.error('Error fetching items at sea:', error);
@@ -308,17 +316,18 @@ export function createBrokerRouter() {
     try {
       const stats = await prisma.orderItem.groupBy({
         by: ['customsDocumentStatus'],
-        where: { currentStage: 'AT_SEA', archivedAt: null },
+        where: { currentStage: { in: BROKER_VISIBLE_STAGES }, archivedAt: null },
         _count: true
       });
       const total = await prisma.orderItem.count({ where: { currentStage: 'AT_SEA', archivedAt: null } });
+      const preparing = await prisma.orderItem.count({ where: { currentStage: 'SHIPPING', archivedAt: null } });
       const itemsAtSea = await prisma.orderItem.findMany({
         where: { currentStage: 'AT_SEA', archivedAt: null },
         include: { statusEvents: { where: { stage: 'AT_SEA' }, orderBy: { createdAt: 'desc' }, take: 1 } }
       });
       const now = new Date();
       const critical = itemsAtSea.filter(item => calculateDaysAtSeaAndPriority(item, now).priority === 'CRITICAL').length;
-      res.json({ total, critical, byStatus: stats });
+      res.json({ total, preparing, critical, byStatus: stats });
     } catch (error) {
       console.error('Error fetching statistics:', error);
       res.status(500).json({ error: 'Failed to fetch statistics' });
@@ -330,7 +339,7 @@ export function createBrokerRouter() {
       const { page = 1, limit = 20, status } = req.query;
       const skip = (page - 1) * limit;
       const where = {
-        currentStage: { not: 'AT_SEA' },
+        currentStage: { notIn: BROKER_VISIBLE_STAGES },
         customsDocumentStatus: status ? status : { not: 'PENDING' },
         archivedAt: null
       };

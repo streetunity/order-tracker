@@ -12,13 +12,14 @@ const PRIORITY_COLORS = {
   HIGH: { bg: "#f59e0b", text: "#000" },
   MEDIUM: { bg: "#eab308", text: "#000" },
   NORMAL: { bg: "#525252", text: "#e4e4e4" },
+  PREPARING: { bg: "#065f46", text: "#d1fae5" },
 };
 const STATUS_COLORS = {
   PENDING: { bg: "rgba(245,158,11,0.15)", text: "#fbbf24" },
   IN_PROGRESS: { bg: "rgba(37,99,235,0.15)", text: "#60a5fa" },
   FILED: { bg: "rgba(16,185,129,0.15)", text: "#34d399" },
 };
-const PRIORITY_ORDER = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, NORMAL: 3 };
+const PRIORITY_ORDER = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, NORMAL: 3, PREPARING: 4 };
 
 const FILTERS = [
   { id: "ALL", label: "All" },
@@ -96,7 +97,7 @@ export default function MobileBrokerDashboard() {
     });
 
     const shipmentRows = Object.values(shipmentGroups).map((group) => {
-      const highestPriority = group.items.reduce((best, it) => ((PRIORITY_ORDER[it.priority] ?? 3) < (PRIORITY_ORDER[best] ?? 3) ? it.priority : best), "NORMAL");
+      const highestPriority = group.items.reduce((best, it) => ((PRIORITY_ORDER[it.priority] ?? 3) < (PRIORITY_ORDER[best] ?? 3) ? it.priority : best), group.items[0]?.priority || "NORMAL");
       const hp = group.items.reduce((best, it) => ((PRIORITY_ORDER[it.priority] ?? 3) < (PRIORITY_ORDER[best.priority] ?? 3) ? it : best), group.items[0]);
       const contactNames = [...new Set(group.items.map((i) => i.order?.account?.contactName).filter(Boolean))];
       const customers = [...new Set(group.items.map((i) => i.order?.account?.name).filter(Boolean))];
@@ -156,6 +157,7 @@ export default function MobileBrokerDashboard() {
         {stats && (
           <div style={S.statsGrid}>
             <div style={S.statCard}><div style={S.statLabel}>Total At Sea</div><div style={S.statValue}>{stats.total ?? 0}</div></div>
+            <div style={S.statCard}><div style={S.statLabel}>Preparing</div><div style={S.statValue}>{stats.preparing ?? 0}</div></div>
             <div style={S.statCard}><div style={S.statLabel}>Critical</div><div style={{ ...S.statValue, color: "#f87171" }}>{stats.critical ?? 0}</div></div>
             <div style={S.statCard}><div style={S.statLabel}>Pending</div><div style={{ ...S.statValue, color: "#fbbf24" }}>{statusCount("PENDING")}</div></div>
             <div style={S.statCard}><div style={S.statLabel}>Filed</div><div style={{ ...S.statValue, color: "#34d399" }}>{statusCount("FILED")}</div></div>

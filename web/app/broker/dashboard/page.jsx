@@ -100,10 +100,10 @@ export default function BrokerDashboard() {
     });
 
     const shipmentRows = Object.values(shipmentGroups).map(group => {
-      const priorityOrder = { 'CRITICAL': 0, 'HIGH': 1, 'MEDIUM': 2, 'NORMAL': 3 };
+      const priorityOrder = { 'CRITICAL': 0, 'HIGH': 1, 'MEDIUM': 2, 'NORMAL': 3, 'PREPARING': 4 };
       const highestPriority = group.items.reduce((best, item) => {
         return (priorityOrder[item.priority] < priorityOrder[best]) ? item.priority : best;
-      }, 'NORMAL');
+      }, group.items[0]?.priority || 'NORMAL');
 
       const highestPriorityItem = group.items.reduce((best, item) => {
         return (priorityOrder[item.priority] < priorityOrder[best.priority]) ? item : best;
@@ -144,7 +144,7 @@ export default function BrokerDashboard() {
       ].filter(Boolean).join(' ').toLowerCase()
     }))];
 
-    const priorityOrder = { 'CRITICAL': 0, 'HIGH': 1, 'MEDIUM': 2, 'NORMAL': 3 };
+    const priorityOrder = { 'CRITICAL': 0, 'HIGH': 1, 'MEDIUM': 2, 'NORMAL': 3, 'PREPARING': 4 };
     allRows.sort((a, b) => {
       const pA = priorityOrder[a.priority] ?? 3;
       const pB = priorityOrder[b.priority] ?? 3;
@@ -227,6 +227,10 @@ export default function BrokerDashboard() {
               <div className="stat-card">
                 <div className="stat-label">Total At Sea</div>
                 <div className="stat-value">{stats.total}</div>
+              </div>
+              <div className="stat-card">
+                <div className="stat-label">Preparing Container</div>
+                <div className="stat-value">{stats.preparing ?? 0}</div>
               </div>
               <div className="stat-card">
                 <div className="stat-label">Critical (&le;3 days)</div>
