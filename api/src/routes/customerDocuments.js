@@ -11,6 +11,8 @@
  * - Can only upload to 'photos' and 'videos' categories.
  * - GET returns only files they personally uploaded.
  * - On upload complete, notifies assigned agent + all SUPER_ADMINs.
+ * - The customer is emailed automatically once uploads go quiet
+ *   (see services/customerFilesNotifyService.js).
  */
 
 import express from 'express';
@@ -27,6 +29,7 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { authGuard } from '../middleware/auth.js';
 import { logAlertEmail } from '../services/alertEmailLogger.js';
+import { sendCustomerFilesEmail } from '../services/customerFilesNotifyService.js';
 
 const router = express.Router();
 const prisma = new PrismaClient();
@@ -494,81 +497,13 @@ router.post('/:orderId/abort', authGuard, async (req, res) => {
 router.post('/:orderId/notify', authGuard, async (req, res) => {
   if (req.user.role === 'MANUFACTURER') return res.status(403).json({ error: 'Forbidden' });
   try {
-    const { orderId } = req.params;
-    const order = await prisma.order.findUnique({
-      where: { id: orderId },
-      include: {
-        account: true,
-        customerDocuments: { where: { isComplete: true }, orderBy: { uploadedAt: 'desc' }, take: 50 },
-      },
-    });
-    if (!order)                           return res.status(404).json({ error: 'Order not found' });
-    if (!order.account?.email)            return res.status(400).json({ error: 'Customer has no email address' });
-    if (!order.customerDocuments?.length) return res.status(400).json({ error: 'No files to notify about' });
-
-    const company  = await prisma.companySettings.findFirst();
-    let salesRep = null;
-    if (order.sku) salesRep = await prisma.user.findFirst({ where: { name: order.sku, isActive: true } });
-
-    const fromEmail = salesRep?.email || company?.email || process.env.SES_FROM_EMAIL;
-    const fromName  = salesRep?.name  || company?.companyName || 'Stealth Machine Tools';
-    const docs = order.customerDocuments;
-    const photoCount    = docs.filter(f => (f.category || 'documents') === 'photos').length;
-    const videoCount    = docs.filter(f => (f.category || 'documents') === 'videos').length;
-    const manualCount   = docs.filter(f => (f.category || 'documents') === 'manuals').length;
-    const documentCount = docs.filter(f => (f.category || 'documents') === 'documents').length;
-    const trackingUrl   = `${process.env.FRONTEND_URL || 'https://smt-orders.com'}/t/${order.trackingToken}`;
-    const orderNumber   = order.id.slice(-8).toUpperCase();
-    const customerName  = order.account.contactName || order.account.name || 'Customer';
-    const companyName   = company?.companyName || 'Stealth Machine Tools';
-    const companyPhone  = company?.phone  || '';
-    const companyEmail  = company?.email  || '';
-
-    const emailServiceModule = await import('../services/emailService.js');
-    const emailService = emailServiceModule.default || emailServiceModule;
-    const dbTemplate = await prisma.emailTemplate.findUnique({ where: { templateKey: 'customer_files' } });
-
-    let subjectLine, html;
-    if (dbTemplate) {
-      const { wrapInBaseTemplate } = await import('../services/emailTemplates.js');
-      const vars = { customerName, orderNumber, totalCount: String(docs.length), photoCount: String(photoCount), videoCount: String(videoCount), manualCount: String(manualCount), documentCount: String(documentCount), trackingUrl, companyName, companyPhone, companyEmail };
-      const p = str => { let out = str; for (const [k,v] of Object.entries(vars)) out = out.replace(new RegExp('\\{\\{' + k + '\\}\\}', 'g'), v); return out; };
-      subjectLine = p(dbTemplate.subject);
-      const RED = '#dc2626', LIGHT = '#f5f5f5';
-      html = wrapInBaseTemplate(
-        `<tr bgcolor="${RED}"><td bgcolor="${RED}" style="background-color:${RED};padding:24px 30px;text-align:center;"><h1 style="margin:0;font-size:22px;font-weight:700;color:#ffffff;font-family:Arial,Helvetica,sans-serif;">New Files Available</h1></td></tr>` +
-        `<tr><td bgcolor="#ffffff" style="padding:30px;color:#333333;font-size:15px;line-height:1.6;background-color:#ffffff;">${p(dbTemplate.bodyContent || '')}${dbTemplate.closingContent ? `<div style="margin-top:28px;padding-top:20px;border-top:1px solid #dddddd;">${p(dbTemplate.closingContent)}</div>` : ''}</td></tr>` +
-        `<tr><td bgcolor="${LIGHT}" style="background-color:${LIGHT};padding:20px 30px;text-align:center;font-size:12px;color:#666666;">${p(dbTemplate.footerContent || `<p>${companyName}</p>`)}</td></tr>`,
-        subjectLine
-      );
-    } else {
-      const { getCustomerFilesEmailTemplate } = await import('../services/emailTemplates.js');
-      subjectLine = 'New files available for your order';
-      html = getCustomerFilesEmailTemplate({ customerName, orderNumber, photoCount, videoCount, manualCount, documentCount, totalCount: docs.length, trackingUrl, companyName, companyPhone, companyEmail });
-    }
-
-    const result = await emailService.sendEmail({ to: order.account.email, from: fromEmail, fromName, replyTo: fromEmail, subject: subjectLine, html });
-
-    // Record on the audit log's Emails tab. Fire-and-forget.
-    logAlertEmail({
-      category: 'CUSTOMER_FILES',
-      fromEmail,
-      fromName,
-      toEmail: order.account.email,
-      toName: customerName,
-      replyTo: fromEmail,
-      subject: subjectLine,
-      status: result?.success ? 'SENT' : 'FAILED',
-      errorMessage: result?.success ? null : (result?.error || 'Unknown error'),
-      sesMessageId: result?.messageId || null,
-      orderId,
+    const r = await sendCustomerFilesEmail(prisma, req.params.orderId, {
       triggeredByUserId: req.user.id,
       triggeredByName: req.user.name,
-      metadata: { totalCount: docs.length, photoCount, videoCount, manualCount, documentCount, customerName },
+      auto: false,
     });
-
-    if (result?.success) res.json({ message: 'Notification sent successfully' });
-    else res.status(500).json({ error: 'Failed to send notification' });
+    if (r.ok) res.json({ message: 'Notification sent successfully' });
+    else res.status(r.httpStatus).json({ error: r.error });
   } catch (error) {
     console.error('Error sending notification:', error);
     res.status(500).json({ error: 'Failed to send notification: ' + error.message });

@@ -34,6 +34,7 @@ import { createBrokerRouter } from './routes/broker.js';
 import documentsRouter from './routes/documents.js';
 import itemDocumentsRouter from './routes/itemDocuments.js';
 import customerDocumentsRouter from './routes/customerDocuments.js';
+import { startCustomerFilesAutoNotify } from './services/customerFilesNotifyService.js';
 import globalDocumentsRouter from './routes/globalDocuments.js';
 import publicCustomerDocumentsRouter from './routes/publicCustomerDocuments.js';
 import shipmentsRouter from './routes/shipments.js';
@@ -383,6 +384,7 @@ app.listen(PORT, HOST, () => {
   console.log(`API server running at http://${HOST}:${PORT}`);
   console.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
   console.log('✅ All modules loaded successfully');
+  startCustomerFilesAutoNotify(prisma);
 });
 
 process.on('SIGTERM', () => {
