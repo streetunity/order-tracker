@@ -26,6 +26,7 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { authGuard } from '../middleware/auth.js';
+import { logAlertEmail } from '../services/alertEmailLogger.js';
 
 const router = express.Router();
 const prisma = new PrismaClient();
@@ -171,15 +172,38 @@ async function notifyManufacturerUpload(orderId, uploaderName, fileName, categor
       </div>
     `;
 
+    const subject = `[SMT] Manufacturer uploaded ${category} \u2014 Order ${orderRef}`;
     await Promise.allSettled(
       recipients
         .filter(r => r.email)
-        .map(r => emailService.sendEmail({
-          to: r.email, from: fromEmail, fromName: companyName,
-          replyTo: fromEmail,
-          subject: `[SMT] Manufacturer uploaded ${category} \u2014 Order ${orderRef}`,
-          html,
-        }))
+        .map(async r => {
+          let result;
+          try {
+            result = await emailService.sendEmail({
+              to: r.email, from: fromEmail, fromName: companyName,
+              replyTo: fromEmail, subject, html,
+            });
+          } catch (e) {
+            result = { success: false, error: e.message };
+          }
+          // Record on the audit log's Emails tab. Fire-and-forget.
+          logAlertEmail({
+            category: 'MANUFACTURER_UPLOAD',
+            fromEmail,
+            fromName: companyName,
+            toEmail: r.email,
+            toName: r.name,
+            replyTo: fromEmail,
+            subject,
+            status: result?.success ? 'SENT' : 'FAILED',
+            errorMessage: result?.success ? null : (result?.error || 'Unknown error'),
+            sesMessageId: result?.messageId || null,
+            orderId,
+            recipientUserId: r.id,
+            triggeredByName: uploaderName,
+            metadata: { fileName, category, accountName },
+          });
+        })
     );
   } catch (err) {
     console.error('[notifyManufacturerUpload] Error:', err.message);
@@ -524,6 +548,25 @@ router.post('/:orderId/notify', authGuard, async (req, res) => {
     }
 
     const result = await emailService.sendEmail({ to: order.account.email, from: fromEmail, fromName, replyTo: fromEmail, subject: subjectLine, html });
+
+    // Record on the audit log's Emails tab. Fire-and-forget.
+    logAlertEmail({
+      category: 'CUSTOMER_FILES',
+      fromEmail,
+      fromName,
+      toEmail: order.account.email,
+      toName: customerName,
+      replyTo: fromEmail,
+      subject: subjectLine,
+      status: result?.success ? 'SENT' : 'FAILED',
+      errorMessage: result?.success ? null : (result?.error || 'Unknown error'),
+      sesMessageId: result?.messageId || null,
+      orderId,
+      triggeredByUserId: req.user.id,
+      triggeredByName: req.user.name,
+      metadata: { totalCount: docs.length, photoCount, videoCount, manualCount, documentCount, customerName },
+    });
+
     if (result?.success) res.json({ message: 'Notification sent successfully' });
     else res.status(500).json({ error: 'Failed to send notification' });
   } catch (error) {
