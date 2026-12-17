@@ -1,7 +1,8 @@
 // api/src/helpers/manufacturerVisibility.js
 // Single source of truth for which items a MANUFACTURER user may see.
-// An item is visible to its assigned manufacturer only once it has been
-// marked ordered AND has left Pending Funding.
+// An item is visible to its assigned manufacturer once it has left
+// Pending Funding. Whether it has been marked "ordered" does not matter.
+// (Reverted 2026-12: briefly also required isOrdered === true.)
 
 export const MANUFACTURER_HIDDEN_STAGES = ['PENDING_FUNDING'];
 
@@ -9,16 +10,14 @@ export const MANUFACTURER_HIDDEN_STAGES = ['PENDING_FUNDING'];
 export function manufacturerItemWhere(manufacturerId) {
   return {
     manufacturerId,
-    isOrdered: true,
     currentStage: { notIn: MANUFACTURER_HIDDEN_STAGES },
   };
 }
 
-// In-memory check for an item row (needs manufacturerId, isOrdered, currentStage).
+// In-memory check for an item row (needs manufacturerId, currentStage).
 export function isItemVisibleToManufacturer(item, manufacturerId) {
   if (!item || !manufacturerId) return false;
   if (item.manufacturerId !== manufacturerId) return false;
-  if (item.isOrdered !== true) return false;
   if (MANUFACTURER_HIDDEN_STAGES.includes(item.currentStage || 'PENDING_FUNDING')) return false;
   return true;
 }
