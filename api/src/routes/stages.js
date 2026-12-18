@@ -13,8 +13,8 @@ const prisma = new PrismaClient();
 //
 // Used by the 50/40/10 milestone schedule:
 //   - 50% triggers on order creation (via deposit payment, not via stage)
-//   - 40% triggers when all items reach QC
-//   - 10% triggers when all items reach DELIVERED
+//   - 40% triggers when all items reach SHIPPING (Preparing Container)
+//   - 10% triggers when all items reach COMPLETED (Training Complete, after onsite setup)
 async function fireInvoiceScheduleTriggers(orderId, stage) {
   // Find the invoice that produced this order
   const invoice = await prisma.invoice.findFirst({

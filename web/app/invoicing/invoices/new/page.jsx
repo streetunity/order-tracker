@@ -529,7 +529,7 @@ function NewInvoiceContent() {
                         <span>Final Payment (10%)</span><span style={{ fontWeight: 600 }}>{fmt(total * 0.1)}</span>
                       </div>
                       <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid rgba(255,255,255,0.08)", fontSize: 11, color: "rgba(255,255,255,0.35)" }}>
-                        Deposit triggers order creation. Progress payment due at QC. Final payment due at delivery.
+                        Deposit moves the order into manufacturing. Progress payment due at Preparing Container. Final payment due after delivery and onsite setup.
                       </div>
                     </>
                   )}

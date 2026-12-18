@@ -379,7 +379,7 @@ export default function NewCustomerPage() {
                   ))}
                 </select>
                 <p style={{ fontSize: "12px", color: "rgba(255,255,255,0.4)", marginTop: 4 }}>
-                  50/40/10 auto-populates milestones on invoices: 50% deposit, 40% at QC, 10% on delivery. NET options bill the full amount with a single due date.
+                  50/40/10 auto-populates milestones on invoices: 50% deposit to start manufacturing, 40% at Preparing Container, 10% after delivery and onsite setup. NET options bill the full amount with a single due date.
                 </p>
               </div>
               <div>

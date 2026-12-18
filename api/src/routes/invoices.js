@@ -55,8 +55,8 @@ export function createInvoicesRouter(prisma) {
    *
    * 50/40/10 -- SMT standard for custom manufacturing:
    *   50% Deposit       -- due up front, triggers order creation (no stage trigger)
-   *   40% Progress      -- fires when all items reach QC (triggerStage: 'QC')
-   *   10% Final Payment -- fires when all items reach DELIVERED (triggerStage: 'DELIVERED')
+   *   40% Progress      -- fires when all items reach Preparing Container (triggerStage: 'SHIPPING')
+   *   10% Final Payment -- fires when all items reach Training Complete (triggerStage: 'COMPLETED')
    *
    * The triggerStage field is read by stages.js, which sets triggeredAt and
    * dueDate on the matching row when the order reaches that stage.
@@ -69,8 +69,8 @@ export function createInvoicesRouter(prisma) {
       ],
       '50_40_10': [
         { description: 'Deposit (50%)',          percentage: 50, triggersOrder: true,  triggerStage: null        },
-        { description: 'Progress Payment (40%)', percentage: 40, triggersOrder: false, triggerStage: 'QC'        },
-        { description: 'Final Payment (10%)',    percentage: 10, triggersOrder: false, triggerStage: 'DELIVERED' }
+        { description: 'Progress Payment (40%)', percentage: 40, triggersOrder: false, triggerStage: 'SHIPPING'  },
+        { description: 'Final Payment (10%)',    percentage: 10, triggersOrder: false, triggerStage: 'COMPLETED' }
       ]
     };
 
